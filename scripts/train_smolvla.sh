@@ -17,20 +17,20 @@ source scripts/env.sh
 export CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-0,1,2,3}
 NPROC=$(echo "$CUDA_VISIBLE_DEVICES" | awk -F, '{print NF}')
 OUT="outputs/train/$RUN"
-mkdir -p "$OUT"
+mkdir -p outputs/train   # 注意: 不预建 $OUT 本身，lerobot 拒绝已存在的输出目录
 
 accelerate launch --num_processes="$NPROC" --mixed_precision=bf16 \
   "$(which lerobot-train)" \
   --policy.push_to_hub=false \
   --policy.device=cuda \
-  --policy.scheduler_decay_steps=20000 \
+  --policy.scheduler_decay_steps=10000 \
   --dataset.repo_id=HuggingFaceVLA/libero \
   --output_dir="$OUT" \
   --job_name="$RUN" \
   --batch_size=64 \
-  --steps=20000 \
+  --steps=10000 \
   --save_freq=2500 \
   --log_freq=100 \
-  --num_workers=4 \
+  --num_workers=6 \
   --seed=1000 \
-  "$@" 2>&1 | tee -a "$OUT/train.log"
+  "$@" 2>&1 | tee -a "$OUT.log"

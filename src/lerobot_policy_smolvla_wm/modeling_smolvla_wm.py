@@ -1,0 +1,249 @@
+import torch
+import torch.nn.functional as F  # noqa: N812
+from torch import Tensor, nn
+
+from lerobot.policies.pretrained import PreTrainedPolicy
+from lerobot.policies.common.vla_utils import resize_with_pad
+from lerobot.policies.smolvla.modeling_smolvla import (
+    SmolVLAPolicy,
+    VLAFlowMatching,
+    make_att_2d_masks,
+    pad_vector,
+)
+from lerobot.utils.constants import (
+    ACTION,
+    OBS_LANGUAGE_ATTENTION_MASK,
+    OBS_LANGUAGE_TOKENS,
+    OBS_STATE,
+)
+from lerobot.utils.import_utils import require_package
+
+from .configuration_smolvla_wm import SmolVLAWMConfig
+
+WM_MAIN_CAMERA = "observation.images.image"  # WM 目标只用主相机（agentview）
+
+
+class VLAFlowMatchingWM(VLAFlowMatching):
+    """VLAFlowMatching + 世界模型辅助头。
+
+    原实现的训练 forward 丢弃 VLM 前缀输出（`(_, suffix_out)`）；这里将其池化后与
+    真值动作块的摘要拼接，经 MLP 预测：
+      1) 未来主相机帧的 SigLIP 潜变量（冻结视觉塔编码，余弦损失）
+      2) 未来本体状态（MSE）
+    """
+
+    def __init__(self, config: SmolVLAWMConfig, rtc_processor=None):
+        super().__init__(config, rtc_processor=rtc_processor)
+        vlm_hidden = self.vlm_with_expert.config.text_config.hidden_size
+        act_hidden = 256
+        self.wm_action_proj = nn.Linear(self.config.max_action_dim, act_hidden)
+        self.wm_head = nn.Sequential(
+            nn.Linear(vlm_hidden + act_hidden, config.wm_hidden),
+            nn.SiLU(),
+            nn.Linear(config.wm_hidden, vlm_hidden + self.config.max_state_dim),
+        )
+        self._vlm_hidden = vlm_hidden
+
+    def encode_future_image(self, future_img: Tensor) -> Tensor:
+        """冻结视觉塔编码未来帧 → (B, vlm_hidden)。输入 (B,C,H,W)，值域 [0,1]。"""
+        if self.config.resize_imgs_with_padding is not None:
+            future_img = resize_with_pad(
+                future_img,
+                self.config.resize_imgs_with_padding[1],
+                self.config.resize_imgs_with_padding[0],
+                pad_value=0,
+            )
+        future_img = future_img * 2.0 - 1.0  # SigLIP 值域
+        with torch.no_grad():
+            emb = self.vlm_with_expert.embed_image(future_img)
+        return emb.mean(dim=1).float()
+
+    def forward_with_wm(
+        self,
+        images,
+        img_masks,
+        lang_tokens,
+        lang_masks,
+        state,
+        actions,
+        future_img: Tensor | None = None,
+        future_state: Tensor | None = None,
+        wm_valid: Tensor | None = None,
+        noise=None,
+        time=None,
+    ) -> tuple[Tensor, Tensor | None, dict]:
+        """复刻 VLAFlowMatching.forward 的流匹配损失，并额外返回 WM 辅助损失。"""
+        if noise is None:
+            noise = self.sample_noise(actions.shape, actions.device)
+        if time is None:
+            time = self.sample_time(actions.shape[0], actions.device)
+
+        time_expanded = time[:, None, None]
+        x_t = time_expanded * noise + (1 - time_expanded) * actions
+        u_t = noise - actions
+
+        prefix_embs, prefix_pad_masks, prefix_att_masks = self.embed_prefix(
+            images, img_masks, lang_tokens, lang_masks, state=state
+        )
+        suffix_embs, suffix_pad_masks, suffix_att_masks = self.embed_suffix(x_t, time)
+
+        pad_masks = torch.cat([prefix_pad_masks, suffix_pad_masks], dim=1)
+        att_masks = torch.cat([prefix_att_masks, suffix_att_masks], dim=1)
+        att_2d_masks = make_att_2d_masks(pad_masks, att_masks)
+        position_ids = torch.cumsum(pad_masks, dim=1) - 1
+
+        (prefix_out, suffix_out), _ = self.vlm_with_expert.forward(
+            attention_mask=att_2d_masks,
+            position_ids=position_ids,
+            past_key_values=None,
+            inputs_embeds=[prefix_embs, suffix_embs],
+            use_cache=False,
+        )
+        suffix_out = suffix_out[:, -self.config.chunk_size :]
+        suffix_out = suffix_out.to(dtype=torch.float32)
+        v_t = self.action_out_proj(suffix_out)
+        losses = F.mse_loss(u_t, v_t, reduction="none")
+
+        wm_loss = None
+        wm_metrics: dict = {}
+        if future_img is not None:
+            target_latent = self.encode_future_image(future_img)  # (B, H_vlm)
+
+            mask = prefix_pad_masks.unsqueeze(-1).to(prefix_out.dtype)
+            pooled = (prefix_out * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1)
+            action_summary = self.wm_action_proj(actions.float()).mean(dim=1)
+
+            pred = self.wm_head(torch.cat([pooled.float(), action_summary], dim=-1))
+            pred_img = pred[:, : self._vlm_hidden]
+            pred_state = pred[:, self._vlm_hidden :]
+
+            loss_img = 1.0 - F.cosine_similarity(pred_img, target_latent, dim=-1)  # (B,)
+            if future_state is not None:
+                loss_state = F.mse_loss(pred_state, future_state, reduction="none").mean(dim=-1)
+            else:
+                loss_state = torch.zeros_like(loss_img)
+
+            per_sample = loss_img + self.config.wm_state_weight * loss_state
+            if wm_valid is not None:  # 未来帧越过 episode 末尾时不计损失
+                per_sample = per_sample * wm_valid
+                denom = wm_valid.sum().clamp_min(1)
+                wm_loss = per_sample.sum() / denom
+                wm_metrics["wm_valid_frac"] = (wm_valid.mean()).item()
+            else:
+                wm_loss = per_sample.mean()
+            wm_metrics["wm_loss_img"] = loss_img.mean().item()
+            wm_metrics["wm_loss_state"] = loss_state.mean().item()
+
+        return losses, wm_loss, wm_metrics
+
+
+class SmolVLAWMPolicy(SmolVLAPolicy):
+    """SmolVLA + WM 辅助头策略。推理路径与 SmolVLA 完全相同（WM 头不参与）。"""
+
+    config_class = SmolVLAWMConfig
+    name = "smolvla_wm"
+
+    def __init__(self, config: SmolVLAWMConfig, **kwargs):
+        require_package("transformers", extra="smolvla")
+        # 跳过 SmolVLAPolicy.__init__（避免先构建一遍普通 VLAFlowMatching 再替换），
+        # 直接走 PreTrainedPolicy 初始化后构建 WM 版模型。
+        PreTrainedPolicy.__init__(self, config)
+        config.validate_features()
+        self.config = config
+        self.init_rtc_processor()
+        self.model = VLAFlowMatchingWM(config, rtc_processor=self.rtc_processor)
+        self.reset()
+
+    # ---- 时间维拆分：delta_indices=[0, offset] 导致 obs 带未来帧 ----
+    def _split_temporal(self, batch: dict) -> tuple[dict, Tensor | None, Tensor | None, Tensor | None]:
+        batch = dict(batch)  # 浅拷贝，避免污染调用方
+        future_img = None
+        future_state = None
+        wm_valid = None
+
+        for key in list(batch.keys()):
+            value = batch[key]
+            if not torch.is_tensor(value):
+                continue
+            if key.startswith("observation.images.") and value.ndim == 5:
+                if key == WM_MAIN_CAMERA:
+                    future_img = value[:, 1]
+                batch[key] = value[:, 0]
+            elif key == OBS_STATE and value.ndim == 3:
+                future_state = value[:, 1]
+                batch[key] = value[:, 0]
+
+        pad_key = f"{WM_MAIN_CAMERA}_is_pad"
+        if pad_key in batch and torch.is_tensor(batch[pad_key]) and batch[pad_key].ndim == 2:
+            wm_valid = (~batch[pad_key][:, 1]).float()
+
+        return batch, future_img, future_state, wm_valid
+
+    def forward(self, batch: dict, noise=None, time=None, reduction: str = "mean"):
+        batch, future_img, future_state, wm_valid = self._split_temporal(batch)
+
+        if self.config.adapt_to_pi_aloha:
+            batch[OBS_STATE] = self._pi_aloha_decode_state(batch[OBS_STATE])
+            batch[ACTION] = self._pi_aloha_encode_actions_inv(batch[ACTION])
+
+        images, img_masks = self.prepare_images(batch)
+        state = self.prepare_state(batch)
+        lang_tokens = batch[OBS_LANGUAGE_TOKENS]
+        lang_masks = batch[OBS_LANGUAGE_ATTENTION_MASK]
+        actions = self.prepare_action(batch)
+        actions_is_pad = batch.get("action_is_pad")
+
+        if future_state is not None:
+            future_state = pad_vector(future_state, self.config.max_state_dim).float()
+
+        loss_dict = {}
+        losses, wm_loss, wm_metrics = self.model.forward_with_wm(
+            images,
+            img_masks,
+            lang_tokens,
+            lang_masks,
+            state,
+            actions,
+            future_img=future_img,
+            future_state=future_state,
+            wm_valid=wm_valid,
+            noise=noise,
+            time=time,
+        )
+        original_action_dim = self.config.action_feature.shape[0]
+        losses = losses[:, :, :original_action_dim]
+        loss_dict["losses_after_forward"] = losses.clone().mean().item()
+
+        if actions_is_pad is not None:
+            in_episode_bound = ~actions_is_pad
+            losses = losses * in_episode_bound.unsqueeze(-1)
+            loss_dict["losses_after_in_ep_bound"] = losses.clone().mean().item()
+
+        losses = losses[:, :, : self.config.max_action_dim]
+
+        if reduction == "none":
+            # RA-BC 等按样本加权路径：WM 损失按样本均摊加入
+            if actions_is_pad is None:
+                per_sample_loss = losses.mean(dim=(1, 2))
+            else:
+                num_valid = ((~actions_is_pad).sum(dim=1) * losses.shape[-1]).clamp_min(1)
+                per_sample_loss = losses.sum(dim=(1, 2)) / num_valid
+            if wm_loss is not None:
+                per_sample_loss = per_sample_loss + self.config.wm_weight * wm_loss
+            loss_dict["loss"] = per_sample_loss.mean().item()
+            return per_sample_loss, loss_dict
+
+        if actions_is_pad is None:
+            loss = losses.mean()
+        else:
+            num_valid = ((~actions_is_pad).sum() * losses.shape[-1]).clamp_min(1)
+            loss = losses.sum() / num_valid
+        loss_dict["flow_loss"] = loss.item()
+
+        if wm_loss is not None:
+            loss = loss + self.config.wm_weight * wm_loss
+            loss_dict["wm_loss"] = wm_loss.item()
+            loss_dict.update(wm_metrics)
+
+        loss_dict["loss"] = loss.item()
+        return loss, loss_dict

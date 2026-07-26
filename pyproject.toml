@@ -1,0 +1,13 @@
+[project]
+name = "lerobot_policy_smolvla_wm"
+version = "0.1.0"
+description = "SmolVLA + World-Model 辅助头 (lerobot 第三方策略插件): 用被丢弃的 VLM 前缀隐状态 + 动作块预测未来观测潜变量"
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

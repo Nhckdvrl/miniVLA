@@ -149,6 +149,59 @@ SmolVLA/
 - 可复用脚本沉淀：`scripts/eval_suite.sh`（单卡单 suite）、`scripts/train_smolvla.sh`（4 卡 DDP 训练
   启动器）、`scripts/ablate_window.sh`（窗口消融）、`scripts/collect_results.py`（结果汇总）。
 
+## [2026-07-27 07:3x-07:5x] 训练路线设计定型（CPU 干跑验证全通过）
+
+**关键发现（坑 #7，靠 CPU 干跑提前抓住）**：`--policy.path=lerobot/smolvla_base` 直接微调 LIBERO 会
+特征名不匹配（base 是 SO100 的 camera1/2/3 + state6 + action6）。就算用 `--rename_map` 绕过相机名，
+**action 仍是 6 维 → 7 维 LIBERO 动作被静默截断（夹爪失效）**，且 `losses[:, :, :6]` 令夹爪永不参与训练。
+
+三条路线（全部 CPU 1 步干跑验证通过）：
+1. **Phase 3 主线「官方同源」**：`--policy.type=smolvla --policy.load_vlm_weights=true
+   --policy.vlm_model_name=HuggingFaceTB/SmolVLM2-500M-Instruct`（官方 libero ckpt 用 Instruct 而非
+   base 的 Video-Instruct，为对齐参考数字随官方）。特征从数据集绑定（image/image2/state8/action7），
+   VLM 载入预训练权重后冻结，动作专家从头训 → 与 `HuggingFaceVLA/smolvla_libero` 出身完全一致。
+   干跑 loss 2.753。
+2. **Phase 3b「base 迁移」**：`scripts/make_libero_base.py` 生成 config 补丁快照
+   `outputs/models/smolvla_base_libero`（特征改 LIBERO 形状；权重不动——state/action 投影按 max_dim=32
+   padding 与维数解耦；归一化在 processor 层由数据集统计覆盖）→ `--policy.path=` 指向它。
+   检验 SO100 预训练专家是否助益 LIBERO。
+3. **Phase 5 LoRA**：同一补丁快照 + `--peft.method_type=LORA --peft.r=32 --peft.lora_alpha=64`。
+   干跑 loss 2.204 < scratch 的 2.753（预训练专家有迁移信号）。**ckpt 仅存 adapter（5.8M vs 全量 ~2.2G）**，
+   `config.json use_peft=true`；eval 加载时经 adapter_config 找 base → **补丁快照目录必须保持原路径**。
+
+训练时归一化统计的机制确认：`lerobot-train` 构建 processor 时 `stats=dataset.meta.stats` 整体覆盖
+（VISUAL 本就 IDENTITY），特征名/维数从 policy config 读 → 这就是补丁 config 即可完成跨形状迁移的原因。
+
+## [2026-07-27 08:1x] Phase 2 结果 + Phase 3 启动（含 4 个新坑）
+
+**参考基线（官方 HuggingFaceVLA/smolvla_libero，n_action_steps=1，官方协议 400 集）**：
+| spatial | object | goal | libero_10 | 平均 |
+|---|---|---|---|---|
+| 68.0 | 78.0 | 67.0 | 38.0 | **62.75** |
+
+Phase 3 启动途中的坑：
+- **坑 #8（重要）**：bash `source env.sh`（不带参数）会让被 source 脚本**继承调用者的位置参数**，
+  env.sh 把 `--policy.type=smolvla` 当 GPU ID 写进 CUDA_VISIBLE_DEVICES → torch 解析 '-' 崩溃。
+  修复：env.sh 用 case 正则校验第一参数必须是纯数字/逗号。
+- 坑 #9：Write 重写过的脚本丢可执行位 → nohup Permission denied。chmod +x 补。
+- 坑 #10：lerobot-train 拒绝已存在的输出目录（启动器不能预建 $OUT，日志改写到 $OUT.log）。
+- 坑 #11：cwd 漂移导致 nohup 重定向落错目录（后台命令的 cd 不影响后续 shell）→ 一律绝对路径。
+
+训练配置（expert_scratchvlm）：4×A100 DDP bf16，bs=64/卡（全局 256），20k 步，
+lr 1e-4 cosine→2.5e-6（warmup 1k, decay 20k），VLM=SmolVLM2-500M-Instruct 载入后冻结，
+只训动作专家+投影层。启动后观察：**数据加载 CPU 瓶颈**（16 worker 打满 16 核，GPU 空转等数据），
+步时随页缓存预热 13.8s→2.8s 持续下降，待稳定后决定是否调参。
+
+## [2026-07-27 08:3x] Phase 6 WM 模块编码完成（趁训练窗口）
+- 独立插件包 `src/lerobot_policy_smolvla_wm/`（pip -e 安装），走 lerobot 官方第三方插件发现机制
+  （**坑 #12**：发行名必须以 `lerobot_policy_` 开头且用下划线——发现逻辑按发行名 startswith 匹配并直接
+  import 同名模块，连字符命名不会被发现）。
+- 设计：`SmolVLAWMConfig(observation_delta_indices=[0, wm_future_offset])` 让数据集额外取 t+2s 帧；
+  policy 侧 `_split_temporal` 拆当前/未来帧（防泄漏），未来帧经冻结 SigLIP 编码为目标潜变量；
+  WM 头 = [VLM 前缀池化(原实现丢弃的输出) ; 真值动作块摘要] → MLP → 预测未来图像潜变量(余弦损失)
+  + 未来本体状态(MSE)；`loss = flow + 0.1*(cos + 0.2*mse)`；episode 越界用 `*_is_pad` 掩码。
+  推理路径零改动零开销。
+
 ## [2026-07-27 06:2x] 坑 #2：conda 新环境无 pip
 - 机器 `~/.condarc` 是 `defaults+conda-forge+nodefaults, strict` 组合，`conda create -n smolvla python=3.12`
   创建的环境**不带 pip**（安装链在 `pip install torch` 处 exit 127）。
