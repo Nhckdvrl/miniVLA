@@ -1,0 +1,12 @@
+# 上游源码（commit 记录在 REPRODUCTION_LOG.md）
+third_party/
+
+# 训练/评测原始输出（汇总结果进 results/）
+outputs/
+
+# 缓存与临时
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+wandb/
+*.log

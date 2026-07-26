@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# SmolVLA × LIBERO 4×A100 DDP 训练启动器
+# 用法: scripts/train_smolvla.sh <RUN_TAG> <策略来源与附加参数...>
+#   Phase 3  官方同源(冻结VLM训动作专家):
+#     scripts/train_smolvla.sh expert_scratchvlm --policy.type=smolvla --policy.load_vlm_weights=true \
+#       --policy.vlm_model_name=HuggingFaceTB/SmolVLM2-500M-Instruct
+#   Phase 3b 从 smolvla_base 迁移微调:
+#     scripts/train_smolvla.sh expert_ft_base --policy.path=outputs/models/smolvla_base_libero
+#   Phase 5  LoRA:
+#     scripts/train_smolvla.sh lora_r32 --policy.path=outputs/models/smolvla_base_libero \
+#       --peft.method_type=LORA --peft.r=32 --peft.lora_alpha=64
+# 公共默认: HuggingFaceVLA/libero 全 40 任务联合训练, bs=64/卡(全局256), 20k 步, bf16
+set -euo pipefail
+cd "$(dirname "$0")/.."
+RUN="$1"; shift
+source scripts/env.sh
+export CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-0,1,2,3}
+NPROC=$(echo "$CUDA_VISIBLE_DEVICES" | awk -F, '{print NF}')
+OUT="outputs/train/$RUN"
+mkdir -p "$OUT"
+
+accelerate launch --num_processes="$NPROC" --mixed_precision=bf16 \
+  "$(which lerobot-train)" \
+  --policy.push_to_hub=false \
+  --policy.device=cuda \
+  --policy.scheduler_decay_steps=20000 \
+  --dataset.repo_id=HuggingFaceVLA/libero \
+  --output_dir="$OUT" \
+  --job_name="$RUN" \
+  --batch_size=64 \
+  --steps=20000 \
+  --save_freq=2500 \
+  --log_freq=100 \
+  --num_workers=4 \
+  --seed=1000 \
+  "$@" 2>&1 | tee -a "$OUT/train.log"

@@ -1,0 +1,156 @@
+# SmolVLA × LIBERO 复现全记录
+
+> 目标：复现 lerobot SmolVLA 在 LIBERO 的完整链路（环境重置 → GPU 推理 → 多任务闭环评测），
+> 并完成：动作执行窗口消融、动作专家微调、LoRA 参数高效微调；复现完成后增添 World Model 模块。
+> 硬性要求：微调必须有效、不得出现灾难性遗忘；4×A100 随便用。
+
+---
+
+## 0. 机器环境勘察（2026-07-27）
+
+| 项目 | 值 |
+|---|---|
+| GPU | 4× NVIDIA A100 80GB PCIe |
+| 驱动 / CUDA | 550.54.14 / CUDA 12.4 |
+| CPU / 内存 | 16 核 / 503 GiB（大页缓存可吃下整个数据集） |
+| 磁盘 | `/home` = NFS 131T（可用 36T）；`/nvme` 98% 满且无写权限；`/local2` 无写权限 |
+| 渲染 | NVIDIA EGL ICD 存在（`/usr/share/glvnd/egl_vendor.d/10_nvidia.json`）→ 无头渲染用 `MUJOCO_GL=egl` |
+| 网络 | 直连 huggingface.co (~90ms)、github.com、pypi 全通，无需镜像 |
+| conda | `/home/xiang/miniconda3` |
+
+**存储决策**：本地盘均不可写 → conda env 与 HF 缓存留在 NFS home；503G 内存的页缓存足以
+消化数据集反复读取（首轮预热后 IO 不再是瓶颈）。训练输出写 `outputs/`。
+
+## 1. 代码与版本
+
+- lerobot 源码：`third_party/lerobot`，commit `0d383d09` (2026-07-24)，shallow clone。
+- **坑 #1**：lerobot 现在 `requires-python >= 3.12`（README 老教程写 3.10）。首次建的 py3.10 env 作废，
+  重建 `smolvla` env 为 **python 3.12**。
+- PyTorch 约束 `torch>=2.7,<2.12`，官方推荐 cu128 wheel；驱动 550 ≥ 525.60.13 满足 CUDA 12.x
+  minor-version-compatibility → 选 **torch 2.8.* + cu128**（显式 index-url，避免 pip 默认解析到需要
+  580+ 驱动的 cu13x wheel）。
+- ffmpeg：系统没有 → conda-forge 装 `ffmpeg=7.*`（torchcodec<0.8 需 ffmpeg 4–7）。
+- 安装命令（conda env `smolvla`）：
+  ```bash
+  conda create -y -n smolvla python=3.12
+  conda install -y -c conda-forge "ffmpeg=7.*"
+  pip install "torch==2.8.*" "torchvision==0.23.*" --index-url https://download.pytorch.org/whl/cu128
+  pip install -e "third_party/lerobot[smolvla,libero,dataset,peft]"
+  ```
+
+## 2. lerobot 关键机制勘察结论
+
+### 2.1 LIBERO 环境（`src/lerobot/envs/libero.py`, `configs.py::LiberoEnv`)
+- 走 PyPI 包 `hf-libero`（HF 维护的 LIBERO 打包，绕开老仓库依赖地狱），`OffScreenRenderEnv` 离屏渲染。
+- `--env.task` 选 suite：`libero_spatial / libero_object / libero_goal / libero_10 / libero_90`，
+  支持逗号分隔多 suite；`--env.task_ids` 选任务子集；`init_states=True` 会加载官方固定初始状态集（保证可复现）。
+- 观测：`observation.images.image`（agentview 360×360）、`observation.images.image2`（腕部相机）、
+  `observation.state` 8 维（eef pos + axis-angle + gripper qpos）；动作 7 维 `Box(-1,1)`（6D eef delta + gripper），
+  控制频率 20Hz，`control_mode=relative` 默认。
+- 评测协议：每任务 10 episodes × 4 suites（40 任务）= 400 episodes，与公开结果对齐。
+
+### 2.2 SmolVLA（`policies/smolvla/`）
+- VLM 底座 `HuggingFaceTB/SmolVLM2-500M-Video-Instruct`（取前 16 层）+ ~100M flow-matching 动作专家
+  （宽度 0.75×，隔层 cross/self-attn），`chunk_size=50`，`n_action_steps=50` 默认，推理 10 步去噪。
+- 微调默认即"动作专家微调"：`freeze_vision_encoder=True, train_expert_only=True, train_state_proj=True`
+  → VLM 完全冻结，天然避免 VLM 灾难性遗忘。
+- 优化器预设：AdamW lr=1e-4, betas=(0.9,0.95), wd=1e-10, grad_clip=10；cosine decay w/ warmup
+  (warmup 1k, decay 30k → 2.5e-6)。
+- **评测期可用 `--policy.n_action_steps=N` 直接覆盖执行窗口** → 窗口消融无需重训。
+
+### 2.3 训练与多卡
+- `lerobot-train` 原生基于 HF Accelerate：`accelerate launch --num_processes=4` 即 4 卡 DDP；
+  代码注明 lr scheduler 不随 num_processes 缩放（`step_scheduler_with_optimizer=False`）。
+
+### 2.4 PEFT / LoRA（`policies/pretrained.py::wrap_with_peft` + `configs/default.py::PeftConfig`)
+- `lerobot-train --peft.method_type=LORA --peft.r=...` 直通 HF peft。
+- SmolVLA 默认 LoRA target：`lm_expert 的 q/v_proj` + `state_proj/action_in_proj/action_out_proj/
+  action_time_mlp_in/out`（正则），`modules_to_save=[]`，默认 r=16。
+- 底座权重全冻结 → LoRA 天然无灾难性遗忘。
+
+### 2.5 资产
+- 数据集：`HuggingFaceVLA/libero`（官方 LeRobot 格式转换版）。
+- 基座模型：`lerobot/smolvla_base`。
+- **官方 LIBERO 微调参考检查点：`HuggingFaceVLA/smolvla_libero`** —— 先用它验证评测链路数字是否合理，
+  再作为我们自己微调的对照锚点。
+- 参考结果（docs/source/libero.mdx）：pi0.5 微调后 4 suite 平均 97.5%（评测协议同上）。
+
+## 3. 计划（Phase 0-7）
+
+0. 环境搭建（本页 §1） ✅/进行中
+1. 下载模型与数据集
+2. 闭环评测链路打通（先官方 ckpt 验证数字，再跑 smolvla_base zero-shot 作为底线）
+3. 动作专家微调：`--policy.path=lerobot/smolvla_base` + 多 suite 联合训练（防任务间遗忘），4 卡 DDP
+4. 窗口消融：微调 ckpt 上 `--policy.n_action_steps ∈ {1,5,10,25,50}`，4 卡并行评测
+5. LoRA：`--peft.method_type=LORA`，与 Phase 3 对比参数量/成功率
+6. WM 模块：动作条件的未来观测潜变量预测辅助头，联合训练对比
+7. 汇总报告
+
+## 4. 项目目录规范（应用户要求：整洁、一次性脚本用完即删）
+
+```
+SmolVLA/
+├── REPRODUCTION_LOG.md        # 时间序全记录（本文件）
+├── docs/                      # 分主题文档与最终报告
+├── scripts/                   # 仅保留可复用脚本
+├── src/                       # 自研代码（Phase 6 WM 模块等）
+├── third_party/lerobot/       # 上游源码（不进 git，commit 记录在案）
+├── outputs/                   # 不进 git
+│   ├── eval/<policy_tag>/<suite>/   # 评测原始输出
+│   └── train/<run_tag>/             # 训练输出与检查点
+└── results/                   # 汇总结果表（json/md）与图
+```
+一次性命令/脚本放 scratchpad，用完即删；HF 缓存统一 `~/.cache/huggingface`。
+
+---
+
+# 过程日志（时间序）
+
+## [2026-07-27 05:45] 环境勘察完成
+详见 §0。4×A100 空闲，Xorg 占 4MiB 忽略不计。
+
+## [2026-07-27 05:5x] 环境安装
+- 坑 #1（python 版本）触发一次返工，详见 §1。
+- torch 2.8 cu128 首装进了 py3.10 env，作废重装（wheel 有 pip 缓存，第二次很快）。
+
+## [2026-07-27 06:0x] 深入代码勘察（安装并行进行）
+- **评测协议细节**（`envs/libero.py`）：每 suite 最大步长 spatial=220/object=280/goal=300/libero_10=520/
+  libero_90=400；每集开头 `num_steps_wait=10` 步等物体落稳（官方协议一致）；`init_states=True` 时
+  第 i 个 episode 绑定官方固定初始状态 i（`init_state_id=episode_index, stride=n_envs`）→ 100% 可复现。
+- **数据集元数据**：`HuggingFaceVLA/libero` v3.0，1693 集/273465 帧/40 任务（=4 个 10 任务 suite），
+  fps=10，`observation.images.image|image2` 256×256、`observation.state` 8 维、`action` 7 维。
+- **官方参考 ckpt** `HuggingFaceVLA/smolvla_libero`：input 256×256 双相机 + 8 维 state，`n_action_steps=1`
+  （每步重规划！）、chunk_size=50、VLM=SmolVLM2-500M-Instruct。窗口消融将直接检验这个 n_action_steps=1 的选择。
+- **训练脚本**：`lerobot-train` 内建 Accelerate；`--peft.*` → `wrap_with_peft`（先冻全部→再挂 adapter）；
+  `--policy.push_to_hub=false` 免推 Hub。
+- **eval 并行结构**：每 (suite,task) 一个 vec env（batch_size 个 worker 进程），`--env.max_parallel_tasks` 控制
+  同时活跃任务数；AsyncVectorEnv 懒创建避免一次性分配所有 EGL 资源。
+- SmolVLA `select_action`：动作队列空时推理一个 50 步 chunk，取前 `n_action_steps` 入队执行 → 窗口
+  消融即改这一个参数。
+
+## [2026-07-27 06:5x] Phase 0/1 完成：环境+资产全就绪，闭环冒烟通过
+- 最终版本组合：python 3.12.13 / torch 2.8.0+cu128 / lerobot 0.6.1(editable) / transformers 5.5.4 /
+  peft 0.19.1 / accelerate 1.14.0 / mujoco 3.8.1 / robosuite 1.4.0 / hf-libero 0.1.4 / datasets 4.8.5。
+- **坑 #3**：`libero` 包首次导入交互式询问路径（无人值守 EOFError）→ `printf "N\n" | python -c "import ..."`
+  一次性初始化，資產全在 wheel 内（`~/.libero/config.yaml` 指向 site-packages）。
+- **坑 #4**：我们的 env.sh 里 `LEROBOT_HOME` 已弃用，lerobot 启动直接 raise → 改 `HF_LEROBOT_HOME`。
+- **坑 #5**：pip 解析出 torchcodec 0.11.1（与 torch 2.8 ABI 不配，libtorchcodec 加载失败）→ 手动钉
+  `torchcodec==0.5.*`。实际上 `HuggingFaceVLA/libero` 数据集 dtype=image（帧存 parquet，无 videos/），
+  训练根本不走 torchcodec；此修复仅为后备。
+- hf-libero 首次运行自动下载仿真资产到 `~/.cache/libero/assets`。
+- 冒烟（官方 ckpt，spatial task0，2 eps，bs2）：reset→GPU 推理→闭环→成功判定→视频渲染全通，
+  成功 1/2（小样本），耗时 288s（n_action_steps=1 每步重规划，~1.1s/env步）。
+- 资产下载协变：base env 的 hf CLI(httpx) 下 SmolVLM2 触发 brotli 解码 bug → 改用 pvlm env 老版
+  huggingface_hub 完成（**坑 #6**）。
+
+## [2026-07-27 07:0x] Phase 2 启动：官方 ckpt 全量参考评测
+- 4 张卡各评一个 suite：`HuggingFaceVLA/smolvla_libero`，10 tasks × 10 eps，batch_size=10，
+  `--env.max_parallel_tasks=1`，输出 `outputs/eval/ref_smolvla_libero/<suite>/`。
+- 可复用脚本沉淀：`scripts/eval_suite.sh`（单卡单 suite）、`scripts/train_smolvla.sh`（4 卡 DDP 训练
+  启动器）、`scripts/ablate_window.sh`（窗口消融）、`scripts/collect_results.py`（结果汇总）。
+
+## [2026-07-27 06:2x] 坑 #2：conda 新环境无 pip
+- 机器 `~/.condarc` 是 `defaults+conda-forge+nodefaults, strict` 组合，`conda create -n smolvla python=3.12`
+  创建的环境**不带 pip**（安装链在 `pip install torch` 处 exit 127）。
+- 修复：`python -m ensurepip --upgrade && python -m pip install --upgrade pip`，后续一律 `python -m pip`。
+- 同期把模型/数据集预下载放到 base env 的 `hf` CLI 并行执行（HF 缓存跨环境共享）。
