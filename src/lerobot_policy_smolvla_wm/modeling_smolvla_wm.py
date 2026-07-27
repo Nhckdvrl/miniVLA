@@ -52,10 +52,12 @@ class VLAFlowMatchingWM(VLAFlowMatching):
         expert_hidden = self.vlm_with_expert.expert_hidden_size
         in_dim = expert_hidden if self._from_expert else vlm_hidden + act_hidden
 
-        # v3: 每区域一个 learned query, 对动作 token 隐状态做 cross-attention 后各自读出
+        # v3: 每 (视界, 区域) 一个 learned query, 对动作 token 隐状态做 cross-attention 后各自读出
+        self._n_horizon = len(config.wm_horizons)
+        self._n_slot = self._n_horizon * self._n_region
         self._query_readout = self._from_expert and config.wm_readout == "query"
         if self._query_readout:
-            self.wm_queries = nn.Parameter(torch.randn(self._n_region, expert_hidden) * 0.02)
+            self.wm_queries = nn.Parameter(torch.randn(self._n_slot, expert_hidden) * 0.02)
             self.wm_attn = nn.MultiheadAttention(
                 expert_hidden, config.wm_readout_heads, batch_first=True
             )
@@ -66,11 +68,11 @@ class VLAFlowMatchingWM(VLAFlowMatching):
                 nn.SiLU(),
                 nn.Linear(config.wm_hidden, self._tgt_dim),
             )
-            # 未来状态仍由池化特征预测（它本来就是全局量）
+            # 未来状态仍由池化特征预测（它本来就是全局量），每个视界一份
             self.wm_state_head = nn.Sequential(
                 nn.Linear(expert_hidden, config.wm_hidden // 2),
                 nn.SiLU(),
-                nn.Linear(config.wm_hidden // 2, self.config.max_state_dim),
+                nn.Linear(config.wm_hidden // 2, self._n_horizon * self.config.max_state_dim),
             )
         else:
             self.wm_head = nn.Sequential(
@@ -122,13 +124,17 @@ class VLAFlowMatchingWM(VLAFlowMatching):
         return x.flatten(2).transpose(1, 2)
 
     def encode_region_residual(self, cur_img: Tensor, future_img: Tensor) -> Tensor:
-        """v2 目标：(未来 − 当前) 的 KxK 区域残差 → (B, K*K, D_vis)。
+        """目标：各视界上 (未来 − 当前) 的 KxK 区域残差 → (B, T, K*K, D_vis)。
 
         残差形式把"复制当前帧"这条捷径堵死：实测平凡基线 cos 从 0.981 降到 0.141。
+        `future_img` 形状 (B, T, C, H, W)，T 为视界数（v3 多尺度时 T>1）。
         """
-        # 当前/未来帧拼成一个 batch 走一次视觉塔，省掉一次前向的启动与调度开销
-        both = self._to_regions(self._patch_tokens(torch.cat([future_img, cur_img], dim=0)))
-        fut_r, cur_r = both.chunk(2, dim=0)
+        b, t = future_img.shape[:2]
+        # 全部未来帧 + 当前帧拼成一个 batch 走一次视觉塔
+        flat = torch.cat([future_img.flatten(0, 1), cur_img], dim=0)
+        regions = self._to_regions(self._patch_tokens(flat))  # (B*T + B, K*K, D)
+        fut_r = regions[: b * t].view(b, t, self._n_region, self._tgt_dim)
+        cur_r = regions[b * t :].unsqueeze(1)                 # (B, 1, K*K, D)
         return fut_r - cur_r
 
     def encode_future_image(self, future_img: Tensor) -> Tensor:
@@ -214,7 +220,8 @@ class VLAFlowMatchingWM(VLAFlowMatching):
             if v2:
                 target_latent = self.encode_region_residual(cur_img, future_img)  # (B,K*K,D)
             else:
-                target_latent = self.encode_future_image(future_img)  # (B, H_vlm)
+                # v1 legacy 路径只用第一个视界（保持与已跑过的负面对照一致）
+                target_latent = self.encode_future_image(future_img[:, 0])  # (B, H_vlm)
 
             if self._from_expert:
                 # v2: 动作专家第 L 层的动作 token 隐状态 —— 梯度回流至专家前 L 层。
@@ -226,9 +233,13 @@ class VLAFlowMatchingWM(VLAFlowMatching):
                     tok = _sub(tokens)
                     q = self.wm_queries.unsqueeze(0).expand(tok.shape[0], -1, -1)
                     attn_out, _ = self.wm_attn(q, tok, tok, need_weights=False)
-                    q_out = self.wm_q_norm(attn_out + q)                      # (B, K*K, H_exp)
-                    pred_img = self.wm_head(q_out)                            # (B, K*K, D_vis)
-                    pred_state = self.wm_state_head(tok.mean(dim=1))          # (B, max_state_dim)
+                    q_out = self.wm_q_norm(attn_out + q)                      # (B, T*K*K, H_exp)
+                    pred_img = self.wm_head(q_out).view(
+                        -1, self._n_horizon, self._n_region, self._tgt_dim
+                    )                                                        # (B, T, K*K, D_vis)
+                    pred_state = self.wm_state_head(tok.mean(dim=1)).view(
+                        -1, self._n_horizon, self.config.max_state_dim
+                    )                                                        # (B, T, S)
                     pred = None
                 else:
                     pred = self.wm_head(_sub(tokens.mean(dim=1)))
@@ -238,31 +249,41 @@ class VLAFlowMatchingWM(VLAFlowMatching):
                 action_summary = self.wm_action_proj(_sub(actions).float()).mean(dim=1)
                 pred = self.wm_head(torch.cat([pooled.float(), action_summary], dim=-1))
             if pred is not None:
-                n_img = self._tgt_dim * self._n_region
+                # pool 读出: 一个向量一次性吐出全部 (视界 × 区域) 的残差 + 各视界未来状态
+                n_img = self._tgt_dim * self._n_region * self._n_horizon
                 pred_img = pred[:, :n_img]
                 pred_state = pred[:, n_img:]
+                if v2:
+                    pred_img = pred_img.view(-1, self._n_horizon, self._n_region, self._tgt_dim)
+                    pred_state = pred_state.view(-1, self._n_horizon, self.config.max_state_dim)
 
-            if v2 and pred is not None:
-                pred_img = pred_img.view(-1, self._n_region, self._tgt_dim)
-                # 逐区域余弦损失后在区域维取平均
-                loss_img = (1.0 - F.cosine_similarity(pred_img, target_latent, dim=-1)).mean(dim=-1)
+            if v2:
+                # (B, T, K*K) 逐 (视界, 区域) 余弦 → 区域维取平均 → (B, T)
+                loss_img_t = (1.0 - F.cosine_similarity(pred_img, target_latent, dim=-1)).mean(dim=-1)
             else:
-                loss_img = 1.0 - F.cosine_similarity(pred_img, target_latent, dim=-1)  # (B,)
+                loss_img_t = (1.0 - F.cosine_similarity(pred_img, target_latent, dim=-1)).view(-1, 1)
             if future_state is not None:
-                loss_state = F.mse_loss(pred_state, future_state, reduction="none").mean(dim=-1)
+                loss_state_t = F.mse_loss(pred_state, future_state, reduction="none").mean(dim=-1)
             else:
-                loss_state = torch.zeros_like(loss_img)
+                loss_state_t = torch.zeros_like(loss_img_t)
 
-            per_sample = loss_img + self.config.wm_state_weight * loss_state
-            if wm_valid is not None:  # 未来帧越过 episode 末尾时不计损失
-                per_sample = per_sample * wm_valid
-                denom = wm_valid.sum().clamp_min(1)
-                wm_loss = per_sample.sum() / denom
-                wm_metrics["wm_valid_frac"] = (wm_valid.mean()).item()
+            per_t = loss_img_t + self.config.wm_state_weight * loss_state_t  # (B, T)
+            if wm_valid is not None:
+                # 每个视界各自判定有效性: 越过 episode 末尾的视界不计损失。
+                # 先在视界维按有效数归一得到每样本损失, 再对至少有一个有效视界的样本取平均。
+                v = wm_valid.view(per_t.shape)
+                n_valid = v.sum(dim=1)
+                per_sample = (per_t * v).sum(dim=1) / n_valid.clamp_min(1e-6)
+                has_valid = (n_valid > 0).float()
+                wm_loss = (per_sample * has_valid).sum() / has_valid.sum().clamp_min(1)
+                wm_metrics["wm_valid_frac"] = v.mean().item()
+                loss_img = (loss_img_t * v).sum() / v.sum().clamp_min(1e-6)
+                loss_state = (loss_state_t * v).sum() / v.sum().clamp_min(1e-6)
             else:
-                wm_loss = per_sample.mean()
-            wm_metrics["wm_loss_img"] = loss_img.mean().item()
-            wm_metrics["wm_loss_state"] = loss_state.mean().item()
+                wm_loss = per_t.mean()
+                loss_img, loss_state = loss_img_t.mean(), loss_state_t.mean()
+            wm_metrics["wm_loss_img"] = float(loss_img)
+            wm_metrics["wm_loss_state"] = float(loss_state)
 
         return losses, wm_loss, wm_metrics
 
@@ -295,17 +316,19 @@ class SmolVLAWMPolicy(SmolVLAPolicy):
             value = batch[key]
             if not torch.is_tensor(value):
                 continue
+            # 时间维布局: [当前, 未来_1, ..., 未来_T]（T = len(config.wm_horizons)）
             if key.startswith("observation.images.") and value.ndim == 5:
                 if key == WM_MAIN_CAMERA:
-                    future_img = value[:, 1]
+                    future_img = value[:, 1:]  # (B, T, C, H, W)
                 batch[key] = value[:, 0]
             elif key == OBS_STATE and value.ndim == 3:
-                future_state = value[:, 1]
+                future_state = value[:, 1:]  # (B, T, S)
                 batch[key] = value[:, 0]
 
         pad_key = f"{WM_MAIN_CAMERA}_is_pad"
         if pad_key in batch and torch.is_tensor(batch[pad_key]) and batch[pad_key].ndim == 2:
-            wm_valid = (~batch[pad_key][:, 1]).float()
+            # 每个视界各自判定是否越过 episode 末尾 → (B, T)
+            wm_valid = (~batch[pad_key][:, 1:]).float()
 
         return batch, future_img, future_state, wm_valid
 

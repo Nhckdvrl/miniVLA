@@ -16,6 +16,14 @@ class SmolVLAWMConfig(SmolVLAConfig):
 
     # 未来观测偏移（单位: 数据集帧, fps=10）
     wm_future_offset: int = 20
+    # v3 多尺度视界: 同时监督多个未来时刻。设为 None 时退化为单一 wm_future_offset。
+    #
+    # 动机（实测）：v2 只监督 t+50（5 秒后）这一个时刻，等于只教"东西最后会在哪"，
+    # 不教"中间怎么演化"。短程 suite（130~190 帧）5 秒已覆盖大半任务，信号够用，
+    # n=1 下 +5.5pp；但长程 libero_10（520 步）需要精细的中间过程建模，
+    # 单个远端锚点反而挤占容量，n=10 下 -9pp。
+    # 对应 Light-WAM 的"未来视频监督"（多帧）而非"未来单帧对齐"。
+    wm_future_offsets: list[int] | None = None
     # WM 辅助损失总权重: loss = flow_loss + wm_weight * wm_loss
     wm_weight: float = 0.1
     # wm_loss 内部未来状态项权重（图像潜变量项权重恒为 1）
@@ -54,7 +62,12 @@ class SmolVLAWMConfig(SmolVLAConfig):
     wm_align_layer: int = 12
 
     @property
+    def wm_horizons(self) -> list[int]:
+        """实际使用的未来偏移列表（单一或多尺度）。"""
+        return list(self.wm_future_offsets) if self.wm_future_offsets else [self.wm_future_offset]
+
+    @property
     def observation_delta_indices(self) -> list:
-        # [当前帧, 未来帧] —— 所有 observation.* 键都会按此取帧，
+        # [当前帧, 未来帧...] —— 所有 observation.* 键都会按此取帧，
         # SmolVLAWMPolicy._split_temporal 负责拆分并只把当前帧喂给策略主干。
-        return [0, self.wm_future_offset]
+        return [0, *self.wm_horizons]
