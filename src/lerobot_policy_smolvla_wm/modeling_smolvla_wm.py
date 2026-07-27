@@ -52,11 +52,32 @@ class VLAFlowMatchingWM(VLAFlowMatching):
         expert_hidden = self.vlm_with_expert.expert_hidden_size
         in_dim = expert_hidden if self._from_expert else vlm_hidden + act_hidden
 
-        self.wm_head = nn.Sequential(
-            nn.Linear(in_dim, config.wm_hidden),
-            nn.SiLU(),
-            nn.Linear(config.wm_hidden, img_out + self.config.max_state_dim),
-        )
+        # v3: 每区域一个 learned query, 对动作 token 隐状态做 cross-attention 后各自读出
+        self._query_readout = self._from_expert and config.wm_readout == "query"
+        if self._query_readout:
+            self.wm_queries = nn.Parameter(torch.randn(self._n_region, expert_hidden) * 0.02)
+            self.wm_attn = nn.MultiheadAttention(
+                expert_hidden, config.wm_readout_heads, batch_first=True
+            )
+            self.wm_q_norm = nn.LayerNorm(expert_hidden)
+            # 每个 query 只输出自己那个区域的残差
+            self.wm_head = nn.Sequential(
+                nn.Linear(expert_hidden, config.wm_hidden),
+                nn.SiLU(),
+                nn.Linear(config.wm_hidden, self._tgt_dim),
+            )
+            # 未来状态仍由池化特征预测（它本来就是全局量）
+            self.wm_state_head = nn.Sequential(
+                nn.Linear(expert_hidden, config.wm_hidden // 2),
+                nn.SiLU(),
+                nn.Linear(config.wm_hidden // 2, self.config.max_state_dim),
+            )
+        else:
+            self.wm_head = nn.Sequential(
+                nn.Linear(in_dim, config.wm_hidden),
+                nn.SiLU(),
+                nn.Linear(config.wm_hidden, img_out + self.config.max_state_dim),
+            )
         self._vlm_hidden = vlm_hidden
 
         # v2: 在动作专家第 L 层挂 hook 取隐状态。该层的 mlp 是以模块方式调用的
@@ -199,19 +220,29 @@ class VLAFlowMatchingWM(VLAFlowMatching):
                 # v2: 动作专家第 L 层的动作 token 隐状态 —— 梯度回流至专家前 L 层。
                 # 该表征已通过注意力融合了(冻结的)VLM 前缀与含噪动作块, 信息量不弱于 v1 的输入,
                 # 关键区别是它位于**正在被训练**的计算路径上。
-                feat = self._wm_feat[:, -self.config.chunk_size :].float().mean(dim=1)
+                tokens = self._wm_feat[:, -self.config.chunk_size :].float()  # (B, chunk, H_exp)
                 self._wm_feat = None
-                pred = self.wm_head(_sub(feat))
+                if self._query_readout:
+                    tok = _sub(tokens)
+                    q = self.wm_queries.unsqueeze(0).expand(tok.shape[0], -1, -1)
+                    attn_out, _ = self.wm_attn(q, tok, tok, need_weights=False)
+                    q_out = self.wm_q_norm(attn_out + q)                      # (B, K*K, H_exp)
+                    pred_img = self.wm_head(q_out)                            # (B, K*K, D_vis)
+                    pred_state = self.wm_state_head(tok.mean(dim=1))          # (B, max_state_dim)
+                    pred = None
+                else:
+                    pred = self.wm_head(_sub(tokens.mean(dim=1)))
             else:
                 mask = prefix_pad_masks.unsqueeze(-1).to(prefix_out.dtype)
                 pooled = _sub((prefix_out * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1))
                 action_summary = self.wm_action_proj(_sub(actions).float()).mean(dim=1)
                 pred = self.wm_head(torch.cat([pooled.float(), action_summary], dim=-1))
-            n_img = self._tgt_dim * self._n_region
-            pred_img = pred[:, :n_img]
-            pred_state = pred[:, n_img:]
+            if pred is not None:
+                n_img = self._tgt_dim * self._n_region
+                pred_img = pred[:, :n_img]
+                pred_state = pred[:, n_img:]
 
-            if v2:
+            if v2 and pred is not None:
                 pred_img = pred_img.view(-1, self._n_region, self._tgt_dim)
                 # 逐区域余弦损失后在区域维取平均
                 loss_img = (1.0 - F.cosine_similarity(pred_img, target_latent, dim=-1)).mean(dim=-1)

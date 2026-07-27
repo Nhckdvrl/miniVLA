@@ -40,6 +40,16 @@ class SmolVLAWMConfig(SmolVLAConfig):
     #   "expert_layer" v2: 取动作专家第 wm_align_layer 层的隐状态(hook 该层 mlp 输出),
     #                  梯度经该层回流至专家前 L 层。对齐 FLARE 在动作 DiT 中间层做对齐的做法。
     wm_feat_source: str = "prefix"
+    # WM 头的读出方式（仅 wm_feat_source="expert_layer" 时有效）:
+    #   "pool"  v2: 把 chunk_size 个动作 token 的隐状态平均池化成一个向量, 再由 MLP 一次性
+    #           预测全部 KxK 个区域残差 —— 空间对应关系被池化抹掉, 一个向量要同时负责
+    #           "左上角怎么变"和"右下角怎么变"。
+    #   "query" v3: 每个区域一个 learned query, 对动作 token 隐状态做一次 cross-attention,
+    #           每个 query 只负责自己那个区域。这是 FLARE"逐 token 对齐"在不改动 transformer
+    #           序列与注意力掩码前提下的等价轻量实现。
+    wm_readout: str = "pool"
+    # v3 cross-attention 的头数
+    wm_readout_heads: int = 8
     # 专家共 16 层; FLARE 消融得到 6/8 = 0.75 的相对深度最佳 → 16 × 0.75 = 12
     wm_align_layer: int = 12
 
