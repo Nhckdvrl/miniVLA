@@ -38,6 +38,14 @@
 | p5_lora_nas10 | libero_goal | 31.0 | 100 | 2 | 1758 |
 | p5_lora_nas10 | libero_object | 37.0 | 100 | 2 | 1686 |
 | p5_lora_nas10 | libero_spatial | 9.0 | 100 | 2 | 1668 |
+| p6_wm_nas1 | libero_10 | 38.0 | 100 | 2 | 4026 |
+| p6_wm_nas1 | libero_goal | 79.0 | 100 | 2 | 2868 |
+| p6_wm_nas1 | libero_object | 65.0 | 100 | 2 | 2802 |
+| p6_wm_nas1 | libero_spatial | 71.0 | 100 | 2 | 2986 |
+| p6_wm_nas10 | libero_10 | 50.0 | 100 | 2 | 1964 |
+| p6_wm_nas10 | libero_goal | 85.0 | 100 | 2 | 1645 |
+| p6_wm_nas10 | libero_object | 83.0 | 100 | 2 | 1633 |
+| p6_wm_nas10 | libero_spatial | 72.0 | 100 | 2 | 1816 |
 | ref_smolvla_libero | libero_10 | 38.0 | 100 | 1 | 4408 |
 | ref_smolvla_libero | libero_goal | 67.0 | 100 | 1 | 2879 |
 | ref_smolvla_libero | libero_object | 78.0 | 100 | 1 | 3000 |
@@ -56,4 +64,6 @@
 | p3b_ftbase_nas10 | 69.0 | 88.0 | 83.0 | 53.0 | **73.25** |
 | p5_lora_nas1 | 18.0 | 19.0 | 28.0 | 3.0 | **17.00** |
 | p5_lora_nas10 | 9.0 | 37.0 | 31.0 | 5.0 | **20.50** |
+| p6_wm_nas1 | 71.0 | 65.0 | 79.0 | 38.0 | **63.25** |
+| p6_wm_nas10 | 72.0 | 83.0 | 85.0 | 50.0 | **72.50** |
 | ref_smolvla_libero | 68.0 | 78.0 | 67.0 | 38.0 | **62.75** |

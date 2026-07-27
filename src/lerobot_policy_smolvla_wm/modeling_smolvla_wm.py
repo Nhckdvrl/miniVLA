@@ -37,15 +37,53 @@ class VLAFlowMatchingWM(VLAFlowMatching):
         vlm_hidden = self.vlm_with_expert.config.text_config.hidden_size
         act_hidden = 256
         self.wm_action_proj = nn.Linear(self.config.max_action_dim, act_hidden)
+
+        if config.wm_target == "residual_region":
+            # v2: 目标是视觉塔 patch token 的 KxK 区域残差, 维度取视觉塔 hidden
+            self._tgt_dim = self.vlm_with_expert.config.vision_config.hidden_size
+            self._n_region = config.wm_region_grid ** 2
+        else:
+            self._tgt_dim = vlm_hidden
+            self._n_region = 1
+        img_out = self._tgt_dim * self._n_region
+
         self.wm_head = nn.Sequential(
             nn.Linear(vlm_hidden + act_hidden, config.wm_hidden),
             nn.SiLU(),
-            nn.Linear(config.wm_hidden, vlm_hidden + self.config.max_state_dim),
+            nn.Linear(config.wm_hidden, img_out + self.config.max_state_dim),
         )
         self._vlm_hidden = vlm_hidden
 
+    def _patch_tokens(self, img: Tensor) -> Tensor:
+        """冻结视觉塔取 patch token → (B, P, D_vis)。输入 (B,C,H,W)，值域 [0,1]。"""
+        vis = self.vlm_with_expert.get_vlm_model().vision_model
+        prm = next(vis.parameters())
+        size = vis.config.image_size
+        img = F.interpolate(img, size=(size, size), mode="bilinear", align_corners=False)
+        img = (img * 2.0 - 1.0).to(device=prm.device, dtype=prm.dtype)
+        with torch.no_grad():
+            return vis(pixel_values=img).last_hidden_state.float()
+
+    def _to_regions(self, tokens: Tensor) -> Tensor:
+        """(B, P, D) 的 patch token 网格 → (B, K*K, D) 区域 token（平均池化）。"""
+        b, n, d = tokens.shape
+        s = int(n ** 0.5)
+        k = self.config.wm_region_grid
+        x = tokens.transpose(1, 2).reshape(b, d, s, s)
+        x = F.adaptive_avg_pool2d(x, k)
+        return x.flatten(2).transpose(1, 2)
+
+    def encode_region_residual(self, cur_img: Tensor, future_img: Tensor) -> Tensor:
+        """v2 目标：(未来 − 当前) 的 KxK 区域残差 → (B, K*K, D_vis)。
+
+        残差形式把"复制当前帧"这条捷径堵死：实测平凡基线 cos 从 0.981 降到 0.141。
+        """
+        return self._to_regions(self._patch_tokens(future_img)) - self._to_regions(
+            self._patch_tokens(cur_img)
+        )
+
     def encode_future_image(self, future_img: Tensor) -> Tensor:
-        """冻结视觉塔编码未来帧 → (B, vlm_hidden)。输入 (B,C,H,W)，值域 [0,1]。"""
+        """v1: 冻结视觉塔编码未来帧 → (B, vlm_hidden)。输入 (B,C,H,W)，值域 [0,1]。"""
         if self.config.resize_imgs_with_padding is not None:
             future_img = resize_with_pad(
                 future_img,
@@ -67,6 +105,7 @@ class VLAFlowMatchingWM(VLAFlowMatching):
         state,
         actions,
         future_img: Tensor | None = None,
+        cur_img: Tensor | None = None,
         future_state: Tensor | None = None,
         wm_valid: Tensor | None = None,
         noise=None,
@@ -107,17 +146,27 @@ class VLAFlowMatchingWM(VLAFlowMatching):
         wm_loss = None
         wm_metrics: dict = {}
         if future_img is not None:
-            target_latent = self.encode_future_image(future_img)  # (B, H_vlm)
+            v2 = self.config.wm_target == "residual_region"
+            if v2:
+                target_latent = self.encode_region_residual(cur_img, future_img)  # (B,K*K,D)
+            else:
+                target_latent = self.encode_future_image(future_img)  # (B, H_vlm)
 
             mask = prefix_pad_masks.unsqueeze(-1).to(prefix_out.dtype)
             pooled = (prefix_out * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1)
             action_summary = self.wm_action_proj(actions.float()).mean(dim=1)
 
             pred = self.wm_head(torch.cat([pooled.float(), action_summary], dim=-1))
-            pred_img = pred[:, : self._vlm_hidden]
-            pred_state = pred[:, self._vlm_hidden :]
+            n_img = self._tgt_dim * self._n_region
+            pred_img = pred[:, :n_img]
+            pred_state = pred[:, n_img:]
 
-            loss_img = 1.0 - F.cosine_similarity(pred_img, target_latent, dim=-1)  # (B,)
+            if v2:
+                pred_img = pred_img.view(-1, self._n_region, self._tgt_dim)
+                # 逐区域余弦损失后在区域维取平均
+                loss_img = (1.0 - F.cosine_similarity(pred_img, target_latent, dim=-1)).mean(dim=-1)
+            else:
+                loss_img = 1.0 - F.cosine_similarity(pred_img, target_latent, dim=-1)  # (B,)
             if future_state is not None:
                 loss_state = F.mse_loss(pred_state, future_state, reduction="none").mean(dim=-1)
             else:
@@ -205,6 +254,7 @@ class SmolVLAWMPolicy(SmolVLAPolicy):
             state,
             actions,
             future_img=future_img,
+            cur_img=batch.get(WM_MAIN_CAMERA),
             future_state=future_state,
             wm_valid=wm_valid,
             noise=noise,
