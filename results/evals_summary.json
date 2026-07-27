@@ -560,6 +560,166 @@
     }
   },
   {
+    "policy_tag": "p5_lora_nas1",
+    "suite": "libero_10",
+    "pc_success": 3.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 4393.4,
+    "per_task": {
+      "libero_10/0": 0.0,
+      "libero_10/1": 0.0,
+      "libero_10/2": 0.0,
+      "libero_10/3": 20.0,
+      "libero_10/4": 0.0,
+      "libero_10/5": 10.0,
+      "libero_10/6": 0.0,
+      "libero_10/7": 0.0,
+      "libero_10/8": 0.0,
+      "libero_10/9": 0.0
+    }
+  },
+  {
+    "policy_tag": "p5_lora_nas1",
+    "suite": "libero_goal",
+    "pc_success": 28.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 3136.6,
+    "per_task": {
+      "libero_goal/0": 0.0,
+      "libero_goal/1": 50.0,
+      "libero_goal/2": 30.0,
+      "libero_goal/3": 0.0,
+      "libero_goal/4": 10.0,
+      "libero_goal/5": 0.0,
+      "libero_goal/6": 0.0,
+      "libero_goal/7": 80.0,
+      "libero_goal/8": 80.0,
+      "libero_goal/9": 30.0
+    }
+  },
+  {
+    "policy_tag": "p5_lora_nas1",
+    "suite": "libero_object",
+    "pc_success": 19.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 2968.7,
+    "per_task": {
+      "libero_object/0": 0.0,
+      "libero_object/1": 40.0,
+      "libero_object/2": 40.0,
+      "libero_object/3": 30.0,
+      "libero_object/4": 0.0,
+      "libero_object/5": 30.0,
+      "libero_object/6": 40.0,
+      "libero_object/7": 0.0,
+      "libero_object/8": 10.0,
+      "libero_object/9": 0.0
+    }
+  },
+  {
+    "policy_tag": "p5_lora_nas1",
+    "suite": "libero_spatial",
+    "pc_success": 18.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 3143.5,
+    "per_task": {
+      "libero_spatial/0": 0.0,
+      "libero_spatial/1": 40.0,
+      "libero_spatial/2": 80.0,
+      "libero_spatial/3": 20.0,
+      "libero_spatial/4": 0.0,
+      "libero_spatial/5": 10.0,
+      "libero_spatial/6": 0.0,
+      "libero_spatial/7": 10.0,
+      "libero_spatial/8": 20.0,
+      "libero_spatial/9": 0.0
+    }
+  },
+  {
+    "policy_tag": "p5_lora_nas10",
+    "suite": "libero_10",
+    "pc_success": 5.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 2011.6,
+    "per_task": {
+      "libero_10/0": 0.0,
+      "libero_10/1": 0.0,
+      "libero_10/2": 20.0,
+      "libero_10/3": 20.0,
+      "libero_10/4": 0.0,
+      "libero_10/5": 10.0,
+      "libero_10/6": 0.0,
+      "libero_10/7": 0.0,
+      "libero_10/8": 0.0,
+      "libero_10/9": 0.0
+    }
+  },
+  {
+    "policy_tag": "p5_lora_nas10",
+    "suite": "libero_goal",
+    "pc_success": 31.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1758.4,
+    "per_task": {
+      "libero_goal/0": 10.0,
+      "libero_goal/1": 60.0,
+      "libero_goal/2": 0.0,
+      "libero_goal/3": 0.0,
+      "libero_goal/4": 30.0,
+      "libero_goal/5": 10.0,
+      "libero_goal/6": 20.0,
+      "libero_goal/7": 80.0,
+      "libero_goal/8": 80.0,
+      "libero_goal/9": 20.0
+    }
+  },
+  {
+    "policy_tag": "p5_lora_nas10",
+    "suite": "libero_object",
+    "pc_success": 37.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1686.4,
+    "per_task": {
+      "libero_object/0": 30.0,
+      "libero_object/1": 60.0,
+      "libero_object/2": 60.0,
+      "libero_object/3": 30.0,
+      "libero_object/4": 10.0,
+      "libero_object/5": 50.0,
+      "libero_object/6": 70.0,
+      "libero_object/7": 10.0,
+      "libero_object/8": 40.0,
+      "libero_object/9": 10.0
+    }
+  },
+  {
+    "policy_tag": "p5_lora_nas10",
+    "suite": "libero_spatial",
+    "pc_success": 9.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1668.2,
+    "per_task": {
+      "libero_spatial/0": 10.0,
+      "libero_spatial/1": 20.0,
+      "libero_spatial/2": 10.0,
+      "libero_spatial/3": 0.0,
+      "libero_spatial/4": 10.0,
+      "libero_spatial/5": 20.0,
+      "libero_spatial/6": 10.0,
+      "libero_spatial/7": 0.0,
+      "libero_spatial/8": 0.0,
+      "libero_spatial/9": 10.0
+    }
+  },
+  {
     "policy_tag": "ref_smolvla_libero",
     "suite": "libero_10",
     "pc_success": 38.0,

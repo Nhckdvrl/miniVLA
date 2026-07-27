@@ -368,6 +368,25 @@ n=50 整块开环，无法纠正执行偏差累积（全 suite 崩到 51.25%）�
 Phase 3b `n=10` 最终 = **73.25%**（Phase 3 为 74.75%）→ 二者在最优窗口下不可区分；
 3b 的劣势只在 `n=1` 口径下显著（49.50 vs 62.50，13pp 远超噪声门槛）。
 
+## [2026-07-27 19:0x] Phase 5 LoRA 第一轮：严重欠拟合（17.0 / 20.5）
+
+`--peft.method_type=LORA --peft.r=32 --peft.lora_alpha=64`，其余同 Phase 3b（base 快照起步）：
+
+| policy | spatial | object | goal | libero_10 | 平均 | final loss | 可训参数 | ckpt 体积 |
+|---|---|---|---|---|---|---|---|---|
+| p5_lora @n=1 | 18.0 | 19.0 | 28.0 | 3.0 | **17.00** | 0.467 | 1.49M / 452M | **5.8 MB** |
+| p5_lora @n=10 | 9.0 | 37.0 | 31.0 | 5.0 | **20.50** | — | — | — |
+| （对照）p3_expert @n=10 | 71.0 | 88.0 | 86.0 | 54.0 | 74.75 | 0.273 | 102M | 865 MB |
+
+**先排除故障再下结论**：eval 日志确认 `Loading policy's PEFT adapter`、`config.json` 中
+`use_peft=true` —— adapter 确实生效，不是加载失败。final loss 0.467 远高于全量专家的 0.273，
+是明确的欠拟合信号。
+
+**归因**：LoRA 只有 1.49M 可训参数，却要在动作空间不匹配的 base（SO100 6 维）上学 LIBERO 7 维
+动作，而学习率沿用了全量微调的 1e-4 —— LoRA 的常规做法是把 lr 提高一个量级。
+因此**补一轮 lr=1e-3 的 LoRA（p5b）**再下 PEFT 结论；ckpt 体积 5.8 MB vs 865 MB（149×）
+这一优势与成功率需要一起看。
+
 ## [2026-07-27 06:2x] 坑 #2：conda 新环境无 pip
 - 机器 `~/.condarc` 是 `defaults+conda-forge+nodefaults, strict` 组合，`conda create -n smolvla python=3.12`
   创建的环境**不带 pip**（安装链在 `pip install torch` 处 exit 127）。
