@@ -327,6 +327,27 @@ n=50 整块开环，无法纠正执行偏差累积（全 suite 崩到 51.25%）�
 对"防灾难性遗忘"的要求而言两条路线都合格（VLM 全程冻结，40 任务联合训练），
 但**从零训动作专家是更好的选择**。
 
+## [2026-07-27 16:2x-17:2x] Phase 3b 结果 + 坑 #14（编排器前缀匹配误删已完成结果）
+
+**Phase 3b（从 `smolvla_base` 迁移微调）**：训练 2h50m，final loss **0.268**（Phase 3 为 0.273，更低）。
+
+| policy | spatial | object | goal | libero_10 | 平均 |
+|---|---|---|---|---|---|
+| Phase 3（VLM 冻结 + 专家从零）`n=1` | 66.0 | 74.0 | 78.0 | 32.0 | **62.50** |
+| Phase 3b（base 迁移）`n=1` | 63.0 | 60.0 | 49.0 | 26.0 | **49.50** |
+
+**SO100 预训练的动作专家对 LIBERO 没有帮助，反而更差（−13pp @ n=1）**，而训练 loss 更低——
+一个干净的"拟合更好 ≠ 策略更好"例证：迁移来的专家在动作块内部拟合得更好，但块与块之间的
+首尾一致性更差，因此只在 n=1（每步重规划、最依赖块间衔接）这个口径下暴露；n=10 时两者接近。
+**须标注的混淆项**：3b 沿用 base 自带的 `SmolVLM2-500M-Video-Instruct`，Phase 3 用官方 LIBERO ckpt
+同款 `Instruct`，两臂差异不止专家初始化一项。
+
+**坑 #14**：会话进程退出会带走后台队列的父进程（训练/评测本身因 nohup 存活）→ 改用 `setsid` 脱离
+会话的编排器。但编排器里 `wait_gone "p3b_ftbase_nas1"` 的 pgrep pattern **前缀命中了 `nas10`**，
+导致它把旧队列的 nas10 也算作"nas1 还在跑"，等其全部完成后又启动了一份 nas10；而 `eval_policy.sh`
+开头无条件 `rm -rf $out`，把刚跑完的一整轮结果删掉重算（损失 ~25 min，因初始状态固定故结果可复现）。
+修复：`eval_policy.sh` 改为**幂等**——分片已有 `eval_info.json` 则跳过，`FORCE=1` 才重算。
+
 ## [2026-07-27 06:2x] 坑 #2：conda 新环境无 pip
 - 机器 `~/.condarc` 是 `defaults+conda-forge+nodefaults, strict` 组合，`conda create -n smolvla python=3.12`
   创建的环境**不带 pip**（安装链在 `pip install torch` 处 exit 127）。

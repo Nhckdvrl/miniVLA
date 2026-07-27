@@ -32,6 +32,12 @@ for suite in $SUITES; do
     ids="["; for ((t = lo; t <= hi; t++)); do ids+="$t"; [ $t -lt $hi ] && ids+=","; done; ids+="]"
     gpu=${GPU_ARR[$((i % NG))]}
     out="$OUTROOT/${suite}@${lo}-${hi}"
+    # 幂等: 已完成的分片默认跳过(不重跑、更不删), FORCE=1 才重算。
+    # 教训: 曾因编排器 pgrep 前缀匹配(nas1 命中 nas10)重复启动, 无条件 rm -rf 抹掉了一整轮已完成结果。
+    if [ -f "$out/eval_info.json" ] && [ "${FORCE:-0}" != "1" ]; then
+      echo "[eval] $TAG $suite tasks$ids -> 已有结果, 跳过 ($out)"
+      continue
+    fi
     echo "[eval] $TAG $suite tasks$ids -> GPU$gpu -> $out"
     rm -rf "$out"
     scripts/eval_suite.sh "$gpu" "$POLICY" "$suite" "$out" "$N_EP" "$BS" \
