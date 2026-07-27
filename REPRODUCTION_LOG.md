@@ -104,35 +104,36 @@ SmolVLA/
 
 ---
 
-## 5. RUNBOOK（后续阶段执行手册，按 GPU 档期顺序执行）
+## 5. RUNBOOK（实际使用的命令，脚本均已沉淀）
 
 ```bash
-# Phase 3 (进行中): 官方同源专家训练, 10k 步
-scripts/train_smolvla.sh expert_scratchvlm --policy.type=smolvla --policy.load_vlm_weights=true \
+# --- 训练（3 卡 DDP，全局 batch 256 为跨 Phase 不变量，10k 步）---
+# Phase 3  官方同源: VLM 载入预训练权重后冻结, 动作专家从零训
+CUDA_VISIBLE_DEVICES=1,2,3 scripts/train_smolvla.sh expert_scratchvlm \
+  --policy.type=smolvla --policy.load_vlm_weights=true \
   --policy.vlm_model_name=HuggingFaceTB/SmolVLM2-500M-Instruct
-
-# Phase 3 全量评测 (与参考基线同协议, n_action_steps=1 对齐官方 ckpt 配置)
-CKPT=outputs/train/expert_scratchvlm/checkpoints/last/pretrained_model
-for i in 0 1 2 3; do s=$(echo libero_spatial libero_object libero_goal libero_10 | cut -d' ' -f$((i+1))); \
-  nohup scripts/eval_suite.sh $i "$CKPT" $s outputs/eval/expert_scratchvlm_nas1/$s 10 10 \
-  --policy.n_action_steps=1 > outputs/eval/esv_$s.nohup 2>&1 & done
-
-# Phase 4 窗口消融 (微调 ckpt, spatial+object 两个 suite 交叉验证)
-scripts/ablate_window.sh "$CKPT" libero_spatial outputs/eval/ablate_win_spatial "1 5 10 25 50"
-
-# Phase 3b: smolvla_base 迁移微调
-scripts/train_smolvla.sh expert_ft_base --policy.path=outputs/models/smolvla_base_libero
-
-# Phase 5: LoRA (r=32, α=64, 默认 target=expert q/v + 投影层)
-scripts/train_smolvla.sh lora_r32 --policy.path=outputs/models/smolvla_base_libero \
+# Phase 3b 从 smolvla_base 迁移（补丁快照见 scripts/make_libero_base.py）
+CUDA_VISIBLE_DEVICES=1,2,3 scripts/train_smolvla.sh expert_ft_base \
+  --policy.path=outputs/models/smolvla_base_libero
+# Phase 5  LoRA (r=32, alpha=64)
+CUDA_VISIBLE_DEVICES=1,2,3 scripts/train_smolvla.sh lora_r32 \
+  --policy.path=outputs/models/smolvla_base_libero \
   --peft.method_type=LORA --peft.r=32 --peft.lora_alpha=64
-
-# Phase 6: WM 联合训练 (与 Phase 3 同配方 + WM 辅助头)
-scripts/train_smolvla.sh wm_scratchvlm --policy.type=smolvla_wm --policy.load_vlm_weights=true \
+# Phase 6  WM 辅助头（与 Phase 3 同配方 + 世界模型损失）
+CUDA_VISIBLE_DEVICES=1,2,3 scripts/train_smolvla.sh wm_aux \
+  --policy.type=smolvla_wm --policy.load_vlm_weights=true \
   --policy.vlm_model_name=HuggingFaceTB/SmolVLM2-500M-Instruct
 
-# 结果汇总
-python scripts/collect_results.py
+# --- 评测（4 suite × 10 任务 × 10 集 = 400 集，按任务分片并行）---
+CKPT=outputs/train/<run>/checkpoints/last/pretrained_model
+GPUS=1,2,3 scripts/eval_policy.sh <tag>_nas1  "$CKPT" 10 2 --policy.n_action_steps=1
+GPUS=1,2,3 scripts/eval_policy.sh <tag>_nas10 "$CKPT" 10 2 --policy.n_action_steps=10
+
+# --- Phase 4 窗口消融（同一 ckpt，逐档全量评测）---
+GPUS=1,2,3 scripts/run_window_ablation.sh p3_expert "$CKPT" "5 10 25 50" 10
+
+# --- 汇总 ---
+python scripts/collect_results.py   # -> results/evals_summary.{json,md}
 ```
 
 ---
