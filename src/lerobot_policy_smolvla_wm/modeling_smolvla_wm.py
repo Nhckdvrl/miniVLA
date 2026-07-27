@@ -47,12 +47,34 @@ class VLAFlowMatchingWM(VLAFlowMatching):
             self._n_region = 1
         img_out = self._tgt_dim * self._n_region
 
+        # 头的输入维度取决于特征来源: prefix(冻结 VLM 池化 + 动作摘要) 或 expert 中间层隐状态
+        self._from_expert = config.wm_feat_source == "expert_layer"
+        expert_hidden = self.vlm_with_expert.expert_hidden_size
+        in_dim = expert_hidden if self._from_expert else vlm_hidden + act_hidden
+
         self.wm_head = nn.Sequential(
-            nn.Linear(vlm_hidden + act_hidden, config.wm_hidden),
+            nn.Linear(in_dim, config.wm_hidden),
             nn.SiLU(),
             nn.Linear(config.wm_hidden, img_out + self.config.max_state_dim),
         )
         self._vlm_hidden = vlm_hidden
+
+        # v2: 在动作专家第 L 层挂 hook 取隐状态。该层的 mlp 是以模块方式调用的
+        # (smolvlm_with_expert.forward 里 `out_emb = layer.mlp(out_emb)`), 故 hook 可触发;
+        # 其余部分(q_proj/o_proj 等)被手动展开, 挂在 layer 本身不会触发。
+        self._wm_feat = None
+        self._wm_capture = False
+        if self._from_expert:
+            layers = self.vlm_with_expert.lm_expert.layers
+            idx = min(config.wm_align_layer, len(layers) - 1)
+
+            def _hook(_module, _inputs, output):
+                if self._wm_capture:
+                    # 必须 clone: 调用方随后对该张量做 in-place 残差加法
+                    self._wm_feat = output.clone()
+
+            layers[idx].mlp.register_forward_hook(_hook)
+            self._wm_layer_idx = idx
 
     def _patch_tokens(self, img: Tensor) -> Tensor:
         """冻结视觉塔取 patch token → (B, P, D_vis)。输入 (B,C,H,W)，值域 [0,1]。"""
@@ -131,6 +153,8 @@ class VLAFlowMatchingWM(VLAFlowMatching):
         att_2d_masks = make_att_2d_masks(pad_masks, att_masks)
         position_ids = torch.cumsum(pad_masks, dim=1) - 1
 
+        self._wm_capture = self._from_expert and future_img is not None
+        self._wm_feat = None
         (prefix_out, suffix_out), _ = self.vlm_with_expert.forward(
             attention_mask=att_2d_masks,
             position_ids=position_ids,
@@ -138,6 +162,7 @@ class VLAFlowMatchingWM(VLAFlowMatching):
             inputs_embeds=[prefix_embs, suffix_embs],
             use_cache=False,
         )
+        self._wm_capture = False
         suffix_out = suffix_out[:, -self.config.chunk_size :]
         suffix_out = suffix_out.to(dtype=torch.float32)
         v_t = self.action_out_proj(suffix_out)
@@ -152,11 +177,18 @@ class VLAFlowMatchingWM(VLAFlowMatching):
             else:
                 target_latent = self.encode_future_image(future_img)  # (B, H_vlm)
 
-            mask = prefix_pad_masks.unsqueeze(-1).to(prefix_out.dtype)
-            pooled = (prefix_out * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1)
-            action_summary = self.wm_action_proj(actions.float()).mean(dim=1)
-
-            pred = self.wm_head(torch.cat([pooled.float(), action_summary], dim=-1))
+            if self._from_expert:
+                # v2: 动作专家第 L 层的动作 token 隐状态 —— 梯度回流至专家前 L 层。
+                # 该表征已通过注意力融合了(冻结的)VLM 前缀与含噪动作块, 信息量不弱于 v1 的输入,
+                # 关键区别是它位于**正在被训练**的计算路径上。
+                feat = self._wm_feat[:, -self.config.chunk_size :].float().mean(dim=1)
+                self._wm_feat = None
+                pred = self.wm_head(feat)
+            else:
+                mask = prefix_pad_masks.unsqueeze(-1).to(prefix_out.dtype)
+                pooled = (prefix_out * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1)
+                action_summary = self.wm_action_proj(actions.float()).mean(dim=1)
+                pred = self.wm_head(torch.cat([pooled.float(), action_summary], dim=-1))
             n_img = self._tgt_dim * self._n_region
             pred_img = pred[:, :n_img]
             pred_state = pred[:, n_img:]

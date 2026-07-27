@@ -463,6 +463,45 @@ WM v1（VLM 前缀池化 + 动作块摘要 → 预测 t+2s 帧的 SigLIP 全局�
 干跑验证：初始 `wm_loss_img=0.986`（cos≈0.014，接近随机）——这次是有梯度信号要挣的任务。
 实现见 `src/lerobot_policy_smolvla_wm/`（`wm_target` 开关保留 v1 可复现）。
 
+## [2026-07-28 00:3x-01:0x] Phase 6 WM v2：第二个根因（梯度断路）被实测坐实并修复
+
+先做了文献调研（不凭想象设计）。World Model 接入 VLA 的四类成熟位置：
+1. **预训练阶段做表征**：视频扩散模型的"预测性视觉表征"供策略条件化 —— Video Prediction Policy (ICML'25)
+2. **联合生成（显式）**：同一 transformer 同时扩散动作与未来帧 —— Unified World Models (RSS'25)、WorldVLA
+3. **隐式潜变量对齐（辅助损失）** —— **FLARE (CoRL'25)**，已并入 **GR00T N1.5**
+4. **世界模型当模拟器做 RL** —— VLA-RFT
+
+按我们的约束（450M、3 卡、推理路径不能动）选 ③ FLARE。FLARE 关键配方：future token 加入动作 DiT
+输入序列，在**中间层 L（消融得 6/8，相对深度 0.75）**取其激活，与未来观测的潜变量做**逐 token 余弦对齐**；
+目标由 Q-former 压成 M=32 个 token 且目标编码器是**策略自身 VL 模块的 EMA 副本**（ρ=0.995）；λ=0.2；
+视界 t+H，H = 动作块长度。
+
+**对照发现 v1 的两个根因**（v1 = 冻结 VLM 前缀池化 + 真值动作摘要 → 旁路 MLP → 预测未来帧绝对潜变量）：
+
+| 根因 | v1 | 实测证据 | v2 修法 |
+|---|---|---|---|
+| 目标退化 | 绝对潜变量 + 全局池化 | 平凡基线 cos **0.9815**；残差范数仅为当前帧的 **10.95%** | 改 4×4 **区域残差**，平凡基线降至 0.14~0.18，样本间 cos 0.014 |
+| **梯度断路** | 头挂在**冻结** VLM 前缀上（VLM 0/350M 可训练） | 见下表 | 按 FLARE 移到**动作专家第 12 层**（16×0.75），hook 该层 mlp 输出 |
+
+**梯度断路的判决性实验**（同批数据同种子，只切 `wm_weight` 0↔1，比较动作专家梯度）：
+
+| 特征来源 | 无 WM 时 \|g\| | WM 的净贡献 \|Δg\| | 占比 |
+|---|---|---|---|
+| `prefix`（v1） | 130502.42 | **0.000000** | **0.000%** |
+| `expert_layer`（v2） | 130502.42 | 3292.33 | 2.52% |
+
+即 **v1 的辅助损失对动作专家的贡献精确为零**——它只能触及 state_proj 与辅助模块自身。这解释了
+v1 全程 `flow_loss` 与无 WM 基线**逐位相同**（2.139/0.445/0.357/0.298/0.276），也解释了它的评测结果
+（63.25/72.50 vs 62.50/74.75）落在噪声内。**v1 因此成为一个干净的负面对照：辅助头挂在冻结分支上等于没挂。**
+
+实现要点（`src/lerobot_policy_smolvla_wm/`）：SmolVLA 的专家层在 `smolvlm_with_expert.forward` 里被
+手动展开（`q_proj`/`o_proj` 等逐个调用），**挂在 layer 本身的 forward hook 不会触发**；但
+`out_emb = layer.mlp(out_emb)` 是模块调用，故 hook 打在 `lm_expert.layers[12].mlp` 上，且必须
+`output.clone()`——调用方紧接着对该张量做 in-place 残差加法。
+
+v2 训练已启动：`wm_target=residual_region, wm_feat_source=expert_layer, wm_align_layer=12,
+wm_future_offset=50(=chunk_size), wm_weight=0.2(FLARE λ)`，可训练参数 113M（v1/基线 98M+）。
+
 ## [2026-07-27 06:2x] 坑 #2：conda 新环境无 pip
 - 机器 `~/.condarc` 是 `defaults+conda-forge+nodefaults, strict` 组合，`conda create -n smolvla python=3.12`
   创建的环境**不带 pip**（安装链在 `pip install torch` 处 exit 127）。

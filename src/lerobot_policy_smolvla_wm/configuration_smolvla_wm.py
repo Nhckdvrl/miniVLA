@@ -30,6 +30,15 @@ class SmolVLAWMConfig(SmolVLAConfig):
     wm_target: str = "pooled"
     # v2 的空间网格边长 (KxK 个区域 token)
     wm_region_grid: int = 4
+    # WM 头的特征来源 —— 决定辅助梯度能流到哪里, 是 v1 失效的第二个根因:
+    #   "prefix"       v1: 取冻结 VLM 的前缀池化输出。VLM 全冻结(0/350M 可训练), 因此
+    #                  辅助梯度只能到 state_proj 与辅助模块本身, **动作专家的 98.2M 参数
+    #                  拿到的 WM 梯度严格为零** —— 结构性断路, flow_loss 与无 WM 基线逐位相同。
+    #   "expert_layer" v2: 取动作专家第 wm_align_layer 层的隐状态(hook 该层 mlp 输出),
+    #                  梯度经该层回流至专家前 L 层。对齐 FLARE 在动作 DiT 中间层做对齐的做法。
+    wm_feat_source: str = "prefix"
+    # 专家共 16 层; FLARE 消融得到 6/8 = 0.75 的相对深度最佳 → 16 × 0.75 = 12
+    wm_align_layer: int = 12
 
     @property
     def observation_delta_indices(self) -> list:
