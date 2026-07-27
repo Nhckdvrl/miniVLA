@@ -1,9 +1,10 @@
 [
   {
     "policy_tag": "ref_smolvla_libero",
-    "setting": "libero_10",
+    "suite": "libero_10",
     "pc_success": 38.0,
     "n_episodes": 100,
+    "n_shards": 1,
     "eval_s": 4407.6,
     "per_task": {
       "libero_10/0": 0.0,
@@ -20,9 +21,10 @@
   },
   {
     "policy_tag": "ref_smolvla_libero",
-    "setting": "libero_goal",
+    "suite": "libero_goal",
     "pc_success": 67.0,
     "n_episodes": 100,
+    "n_shards": 1,
     "eval_s": 2879.0,
     "per_task": {
       "libero_goal/0": 50.0,
@@ -39,9 +41,10 @@
   },
   {
     "policy_tag": "ref_smolvla_libero",
-    "setting": "libero_object",
+    "suite": "libero_object",
     "pc_success": 78.0,
     "n_episodes": 100,
+    "n_shards": 1,
     "eval_s": 2999.5,
     "per_task": {
       "libero_object/0": 30.0,
@@ -58,9 +61,10 @@
   },
   {
     "policy_tag": "ref_smolvla_libero",
-    "setting": "libero_spatial",
+    "suite": "libero_spatial",
     "pc_success": 68.0,
     "n_episodes": 100,
+    "n_shards": 1,
     "eval_s": 3185.9,
     "per_task": {
       "libero_spatial/0": 60.0,
