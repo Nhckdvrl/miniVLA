@@ -266,6 +266,23 @@ TypeError 后落到第二分支。）
 重启前进度 1884/10000 步（未到首个 checkpoint，无落盘损失），旧日志留档为
 `outputs/train/expert_scratchvlm.slowpipeline.log`（loss 参考：step100 2.142 / 200 1.688 / 300 1.397 / 400 1.080）。
 
+## [2026-07-27 13:2x] Phase 3 完成：**复现与官方检查点打平**
+
+训练：10000 步 / **2 小时 09 分**（3×A100，全局 batch 255，bf16，VLM 冻结只训动作专家），
+final loss 0.273，全程 1.34 step/s、`data_s` 0.015 s（GPU 满载）。
+
+评测（4 suite × 10 任务 × 10 集 = 400 集，`n_action_steps=1` 对齐参考协议，8 分片并行 ~25 min）：
+
+| policy | spatial | object | goal | libero_10 | 平均 |
+|---|---|---|---|---|---|
+| **p3_expert（本复现）** | 66.0 | 74.0 | **78.0** | 32.0 | **62.50** |
+| ref（官方 `HuggingFaceVLA/smolvla_libero`） | 68.0 | 78.0 | 67.0 | 38.0 | **62.75** |
+
+400 集下成功率标准误约 2.4pp，两者差 0.25pp → **统计上不可区分，复现成立**。分项上本模型在 goal
+明显更好（+11）、在长程 libero_10 更差（−6），推测与训练步数（10k，约 9.4 epoch）下长程任务欠拟合有关。
+
+中途验证：5000 步中检 libero_spatial 15/20 = 75%，早于终点即已达参考水平。
+
 ## [2026-07-27 06:2x] 坑 #2：conda 新环境无 pip
 - 机器 `~/.condarc` 是 `defaults+conda-forge+nodefaults, strict` 组合，`conda create -n smolvla python=3.12`
   创建的环境**不带 pip**（安装链在 `pip install torch` 处 exit 127）。
