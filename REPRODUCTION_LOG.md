@@ -305,6 +305,28 @@ n=50 整块开环，无法纠正执行偏差累积（全 suite 崩到 51.25%）�
 方法学提示：官方检查点 config 里的 `n_action_steps=1` 不是最优推理设置，横向比较论文数字时
 需注意这一项（我们的复现在 n=1 口径下与官方打平，在各自最优窗口下则是 74.75%）。
 
+## [2026-07-27 16:2x] Phase 3b 完成：base 迁移**不如**专家从零训（负面结论）
+
+`smolvla_base`（SO100 真机数据预训）的动作专家迁到 LIBERO，同配方 10k 步：
+
+| policy | spatial | object | goal | libero_10 | 平均 |
+|---|---|---|---|---|---|
+| p3_expert @n=1（专家从零训） | 66.0 | 74.0 | 78.0 | 32.0 | **62.50** |
+| p3b_ftbase @n=1（base 迁移） | 63.0 | 60.0 | 49.0 | 26.0 | **49.50** |
+| p3_expert @n=10 | 71.0 | 88.0 | 86.0 | 54.0 | **74.75** |
+| p3b_ftbase @n=10 | 70.0 | 88.0 | 79.0 | 52.0 | **72.25** |
+
+**训练损失与闭环成功率背离**：3b 的 final loss 更低（0.269 vs 0.273，全程也一直略低），
+成功率却在两个窗口口径下都更差，n=1 口径下差 13pp。说明 flow-matching 训练损失不是
+闭环性能的可靠代理，选模型不能只看 loss。
+
+可能成因：(a) base 的专家在 SO100 单臂真机 delta 动作分布上预训，与 LIBERO 仿真 7 维动作
+（含夹爪二值）分布差异大，预训练先验成了偏置；(b) base 自带 VLM 是 SmolVLM2-500M-**Video**-Instruct，
+与官方 LIBERO ckpt 用的 Instruct 不同。两者叠加使迁移无正收益。
+
+对"防灾难性遗忘"的要求而言两条路线都合格（VLM 全程冻结，40 任务联合训练），
+但**从零训动作专家是更好的选择**。
+
 ## [2026-07-27 06:2x] 坑 #2：conda 新环境无 pip
 - 机器 `~/.condarc` 是 `defaults+conda-forge+nodefaults, strict` 组合，`conda create -n smolvla python=3.12`
   创建的环境**不带 pip**（安装链在 `pip install torch` 处 exit 127）。
