@@ -263,7 +263,13 @@ class VLAFlowMatchingWM(VLAFlowMatching):
             else:
                 loss_img_t = (1.0 - F.cosine_similarity(pred_img, target_latent, dim=-1)).view(-1, 1)
             if future_state is not None:
-                loss_state_t = F.mse_loss(pred_state, future_state, reduction="none").mean(dim=-1)
+                tgt_state = future_state
+                if pred_state.ndim == 2:
+                    # v1 legacy: 头只输出一个视界的状态 → 目标取第一个视界并保持 (B,1,S),
+                    # 否则 (B,S) 与 (B,T,S) 会广播成 (B,B,S)（错误地在 batch 维做外积）
+                    tgt_state = future_state[:, :1]
+                    pred_state = pred_state.unsqueeze(1)
+                loss_state_t = F.mse_loss(pred_state, tgt_state, reduction="none").mean(dim=-1)
             else:
                 loss_state_t = torch.zeros_like(loss_img_t)
 
