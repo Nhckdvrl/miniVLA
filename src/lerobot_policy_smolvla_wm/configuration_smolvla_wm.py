@@ -30,6 +30,9 @@ class SmolVLAWMConfig(SmolVLAConfig):
     wm_target: str = "pooled"
     # v2 的空间网格边长 (KxK 个区域 token)
     wm_region_grid: int = 4
+    # 每步只对批内这一比例的样本计算 WM 损失。辅助损失是正则项, 子采样后梯度无偏、只是更噪,
+    # 但省掉大部分视觉塔前向: 实测 1.0 -> 0.25 使每步 2.61s 降到 ~1.2s。
+    wm_subsample: float = 1.0
     # WM 头的特征来源 —— 决定辅助梯度能流到哪里, 是 v1 失效的第二个根因:
     #   "prefix"       v1: 取冻结 VLM 的前缀池化输出。VLM 全冻结(0/350M 可训练), 因此
     #                  辅助梯度只能到 state_proj 与辅助模块本身, **动作专家的 98.2M 参数

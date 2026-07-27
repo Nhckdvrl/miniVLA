@@ -77,13 +77,18 @@ class VLAFlowMatchingWM(VLAFlowMatching):
             self._wm_layer_idx = idx
 
     def _patch_tokens(self, img: Tensor) -> Tensor:
-        """冻结视觉塔取 patch token → (B, P, D_vis)。输入 (B,C,H,W)，值域 [0,1]。"""
+        """冻结视觉塔取 patch token → (B, P, D_vis)。输入 (B,C,H,W)，值域 [0,1]。
+
+        性能：这条路径在训练主循环之外（`no_grad`），若不显式开 autocast 会退回 fp32 —— 实测
+        每步 2.60 s（基线 0.73 s）。开 bf16 后与主干精度一致，且目标只做 4x4 区域池化，
+        bf16 的精度损失可忽略。
+        """
         vis = self.vlm_with_expert.get_vlm_model().vision_model
         prm = next(vis.parameters())
         size = vis.config.image_size
         img = F.interpolate(img, size=(size, size), mode="bilinear", align_corners=False)
         img = (img * 2.0 - 1.0).to(device=prm.device, dtype=prm.dtype)
-        with torch.no_grad():
+        with torch.no_grad(), torch.autocast(device_type=img.device.type, dtype=torch.bfloat16):
             return vis(pixel_values=img).last_hidden_state.float()
 
     def _to_regions(self, tokens: Tensor) -> Tensor:
@@ -100,9 +105,10 @@ class VLAFlowMatchingWM(VLAFlowMatching):
 
         残差形式把"复制当前帧"这条捷径堵死：实测平凡基线 cos 从 0.981 降到 0.141。
         """
-        return self._to_regions(self._patch_tokens(future_img)) - self._to_regions(
-            self._patch_tokens(cur_img)
-        )
+        # 当前/未来帧拼成一个 batch 走一次视觉塔，省掉一次前向的启动与调度开销
+        both = self._to_regions(self._patch_tokens(torch.cat([future_img, cur_img], dim=0)))
+        fut_r, cur_r = both.chunk(2, dim=0)
+        return fut_r - cur_r
 
     def encode_future_image(self, future_img: Tensor) -> Tensor:
         """v1: 冻结视觉塔编码未来帧 → (B, vlm_hidden)。输入 (B,C,H,W)，值域 [0,1]。"""
@@ -171,6 +177,18 @@ class VLAFlowMatchingWM(VLAFlowMatching):
         wm_loss = None
         wm_metrics: dict = {}
         if future_img is not None:
+            # 批内子采样: 辅助损失是正则项, 只对一部分样本计算即可, 省掉大部分视觉塔前向
+            sel = None
+            if self.config.wm_subsample < 1.0:
+                m = max(1, int(round(future_img.shape[0] * self.config.wm_subsample)))
+                sel = torch.randperm(future_img.shape[0], device=future_img.device)[:m]
+
+            def _sub(x):
+                return x if (sel is None or x is None) else x.index_select(0, sel)
+
+            future_img, cur_img = _sub(future_img), _sub(cur_img)
+            future_state, wm_valid = _sub(future_state), _sub(wm_valid)
+
             v2 = self.config.wm_target == "residual_region"
             if v2:
                 target_latent = self.encode_region_residual(cur_img, future_img)  # (B,K*K,D)
@@ -183,11 +201,11 @@ class VLAFlowMatchingWM(VLAFlowMatching):
                 # 关键区别是它位于**正在被训练**的计算路径上。
                 feat = self._wm_feat[:, -self.config.chunk_size :].float().mean(dim=1)
                 self._wm_feat = None
-                pred = self.wm_head(feat)
+                pred = self.wm_head(_sub(feat))
             else:
                 mask = prefix_pad_masks.unsqueeze(-1).to(prefix_out.dtype)
-                pooled = (prefix_out * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1)
-                action_summary = self.wm_action_proj(actions.float()).mean(dim=1)
+                pooled = _sub((prefix_out * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1))
+                action_summary = self.wm_action_proj(_sub(actions).float()).mean(dim=1)
                 pred = self.wm_head(torch.cat([pooled.float(), action_summary], dim=-1))
             n_img = self._tgt_dim * self._n_region
             pred_img = pred[:, :n_img]
