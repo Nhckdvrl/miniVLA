@@ -104,6 +104,39 @@ SmolVLA/
 
 ---
 
+## 5. RUNBOOK（后续阶段执行手册，按 GPU 档期顺序执行）
+
+```bash
+# Phase 3 (进行中): 官方同源专家训练, 10k 步
+scripts/train_smolvla.sh expert_scratchvlm --policy.type=smolvla --policy.load_vlm_weights=true \
+  --policy.vlm_model_name=HuggingFaceTB/SmolVLM2-500M-Instruct
+
+# Phase 3 全量评测 (与参考基线同协议, n_action_steps=1 对齐官方 ckpt 配置)
+CKPT=outputs/train/expert_scratchvlm/checkpoints/last/pretrained_model
+for i in 0 1 2 3; do s=$(echo libero_spatial libero_object libero_goal libero_10 | cut -d' ' -f$((i+1))); \
+  nohup scripts/eval_suite.sh $i "$CKPT" $s outputs/eval/expert_scratchvlm_nas1/$s 10 10 \
+  --policy.n_action_steps=1 > outputs/eval/esv_$s.nohup 2>&1 & done
+
+# Phase 4 窗口消融 (微调 ckpt, spatial+object 两个 suite 交叉验证)
+scripts/ablate_window.sh "$CKPT" libero_spatial outputs/eval/ablate_win_spatial "1 5 10 25 50"
+
+# Phase 3b: smolvla_base 迁移微调
+scripts/train_smolvla.sh expert_ft_base --policy.path=outputs/models/smolvla_base_libero
+
+# Phase 5: LoRA (r=32, α=64, 默认 target=expert q/v + 投影层)
+scripts/train_smolvla.sh lora_r32 --policy.path=outputs/models/smolvla_base_libero \
+  --peft.method_type=LORA --peft.r=32 --peft.lora_alpha=64
+
+# Phase 6: WM 联合训练 (与 Phase 3 同配方 + WM 辅助头)
+scripts/train_smolvla.sh wm_scratchvlm --policy.type=smolvla_wm --policy.load_vlm_weights=true \
+  --policy.vlm_model_name=HuggingFaceTB/SmolVLM2-500M-Instruct
+
+# 结果汇总
+python scripts/collect_results.py
+```
+
+---
+
 # 过程日志（时间序）
 
 ## [2026-07-27 05:45] 环境勘察完成
@@ -201,6 +234,37 @@ lr 1e-4 cosine→2.5e-6（warmup 1k, decay 20k），VLM=SmolVLM2-500M-Instruct �
   WM 头 = [VLM 前缀池化(原实现丢弃的输出) ; 真值动作块摘要] → MLP → 预测未来图像潜变量(余弦损失)
   + 未来本体状态(MSE)；`loss = flow + 0.1*(cos + 0.2*mse)`；episode 越界用 `*_is_pad` 掩码。
   推理路径零改动零开销。
+
+## [2026-07-27 10:5x] 坑 #13（本项目最大性能坑）：dataloader 每样本多解码 100 张 PNG
+
+**症状**：Phase 3 训练稳定在 **4.3 s/step**（data_s≈3.5 s），GPU 大部分时间空转等数据；16 核 CPU 被 24 个
+`pt_data_worker` 打满（load 38，`wa=0.0` → 纯 CPU 开销而非 NFS IO），`smp/s` 仅 33。折算 **0.4 核·秒/样本**，
+而每样本名义上只需解 2 张 256×256 PNG——差了两个数量级，说明管线在做无用功。
+
+**定位**（分段计时，`LeRobotDataset.__getitem__`，机器满载下的绝对值偏大但相对量有效）：
+| 环节 | 耗时 |
+|---|---|
+| 整体 `__getitem__` | 2575 ms |
+| 取单行（含 2 张图解码，**这是唯一必要开销**） | 143 ms |
+| 取 action chunk：`hf_dataset[50个索引]["action"]` | **3393 ms** |
+| 同上但先 `select_columns(["action"])` | **33 ms** |
+
+**根因**：`DatasetReader._query_hf_dataset` 取 delta 窗口时走 `hf_dataset[indices][key]` —— `datasets` 的行切片
+会物化这 50 行的**所有列**，对 `dtype=image` 的数据集就是**额外解码 50×2=100 张 PNG 再全部丢弃**。
+（上游对视频型数据集无此问题：视频键在此函数里被 `continue` 跳过；`HuggingFaceVLA/libero` 恰是帧存
+parquet 的 image 型，正好踩中。第一分支 `hf_dataset[key][indices]` 更糟——会物化整列 273K 行——但它抛
+TypeError 后落到第二分支。）
+
+**修复**：`third_party/lerobot/.../dataset_reader.py` 增加 `_column_view(key)`——惰性建立并缓存
+`select_columns([key])` 的 arrow 零拷贝视图，`_query_hf_dataset` 与 `_get_query_timestamps` 改用它。
+输出与原实现 `torch.equal` 逐位一致。**`__getitem__` 2575 ms → 270 ms（9.5×）**，剩余开销就是本该有的
+两张图解码。补丁标记 `PATCH(SmolVLA-repro)` 便于日后与上游对齐。
+
+**同期外部变化**：GPU 0 被另一用户占用（56 GB）→ 训练改用 GPU 1/2/3。为保持跨 Phase 可比，
+`train_smolvla.sh` 把**全局 batch 256 设为不变量**，每卡 batch 由可用卡数反推（3 卡 → 85/卡，全局 255），
+`num_workers` 降到 5/卡（数据开销降一个量级后不再需要 6）。
+重启前进度 1884/10000 步（未到首个 checkpoint，无落盘损失），旧日志留档为
+`outputs/train/expert_scratchvlm.slowpipeline.log`（loss 参考：step100 2.142 / 200 1.688 / 300 1.397 / 400 1.080）。
 
 ## [2026-07-27 06:2x] 坑 #2：conda 新环境无 pip
 - 机器 `~/.condarc` 是 `defaults+conda-forge+nodefaults, strict` 组合，`conda create -n smolvla python=3.12`

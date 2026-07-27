@@ -1,0 +1,55 @@
+diff --git a/src/lerobot/datasets/dataset_reader.py b/src/lerobot/datasets/dataset_reader.py
+index f4e1f6a..e52e770 100644
+--- a/src/lerobot/datasets/dataset_reader.py
++++ b/src/lerobot/datasets/dataset_reader.py
+@@ -94,6 +94,8 @@ class DatasetReader:
+ 
+         self.hf_dataset: datasets.Dataset | None = None
+         self._absolute_to_relative_idx: dict[int, int] | None = None
++        # PATCH(SmolVLA-repro): 单列零拷贝视图缓存。见 _column_view()。
++        self._column_views: dict[str, datasets.Dataset] = {}
+ 
+         # Setup delta_indices (doesn't depend on hf_dataset)
+         self.delta_indices = None
+@@ -241,15 +243,30 @@ class DatasetReader:
+             if query_indices is not None and key in query_indices:
+                 if self._absolute_to_relative_idx is not None:
+                     relative_indices = [self._absolute_to_relative_idx[idx] for idx in query_indices[key]]
+-                    timestamps = self.hf_dataset[relative_indices]["timestamp"]
+                 else:
+-                    timestamps = self.hf_dataset[query_indices[key]]["timestamp"]
++                    relative_indices = query_indices[key]
++                # PATCH(SmolVLA-repro): 同 _column_view 的理由，只取 timestamp 列。
++                timestamps = self._column_view("timestamp")[relative_indices]["timestamp"]
+                 query_timestamps[key] = torch.stack(timestamps).tolist()
+             else:
+                 query_timestamps[key] = [current_ts]
+ 
+         return query_timestamps
+ 
++    def _column_view(self, key: str) -> datasets.Dataset:
++        """PATCH(SmolVLA-repro): 单列零拷贝视图(缓存)。
++
++        原实现用 `hf_dataset[indices][key]` 取 delta 窗口(如 50 步 action chunk)，会把这些行的
++        **所有列**都物化——对 dtype=image 的数据集(如 HuggingFaceVLA/libero)意味着每个样本额外
++        解码 chunk_size × 相机数 张 PNG 再丢弃，实测 3393 ms/样本。改用 select_columns 视图后
++        33 ms/样本(数值逐位一致)。视图惰性建立并缓存；select_columns 是 arrow 层零拷贝。
++        """
++        view = self._column_views.get(key)
++        if view is None:
++            view = self.hf_dataset.select_columns([key])
++            self._column_views[key] = view
++        return view
++
+     def _query_hf_dataset(self, query_indices: dict[str, list[int]]) -> dict:
+         """Query dataset for indices across keys, skipping video keys."""
+         result: dict = {}
+@@ -262,7 +279,7 @@ class DatasetReader:
+                 else [self._absolute_to_relative_idx[idx] for idx in q_idx]
+             )
+             try:
+-                result[key] = torch.stack(self.hf_dataset[key][relative_indices])
++                result[key] = torch.stack(self._column_view(key)[relative_indices][key])
+             except (KeyError, TypeError, IndexError):
+                 result[key] = torch.stack(self.hf_dataset[relative_indices][key])
+         return result

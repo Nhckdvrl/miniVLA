@@ -16,6 +16,11 @@ RUN="$1"; shift
 source scripts/env.sh
 export CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-0,1,2,3}
 NPROC=$(echo "$CUDA_VISIBLE_DEVICES" | awk -F, '{print NF}')
+# 全局 batch 是跨 Phase 可比性的不变量; 每卡 batch 由可用卡数反推(向上取整)。
+GLOBAL_BATCH=${GLOBAL_BATCH:-256}
+BS=$(( (GLOBAL_BATCH + NPROC - 1) / NPROC ))
+NUM_WORKERS=${NUM_WORKERS:-5}
+echo "[train] gpus=$CUDA_VISIBLE_DEVICES nproc=$NPROC bs/gpu=$BS global=$((BS*NPROC)) workers=$NUM_WORKERS"
 OUT="outputs/train/$RUN"
 mkdir -p outputs/train   # 注意: 不预建 $OUT 本身，lerobot 拒绝已存在的输出目录
 
@@ -27,10 +32,10 @@ accelerate launch --num_processes="$NPROC" --mixed_precision=bf16 \
   --dataset.repo_id=HuggingFaceVLA/libero \
   --output_dir="$OUT" \
   --job_name="$RUN" \
-  --batch_size=64 \
+  --batch_size="$BS" \
   --steps=10000 \
   --save_freq=2500 \
   --log_freq=100 \
-  --num_workers=6 \
+  --num_workers="$NUM_WORKERS" \
   --seed=1000 \
   "$@" 2>&1 | tee -a "$OUT.log"
