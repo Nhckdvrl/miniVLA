@@ -70,6 +70,14 @@
 | p6c_wmv3_nas10 | libero_goal | 82.0 | 100 | 2 | 1364 |
 | p6c_wmv3_nas10 | libero_object | 92.0 | 100 | 2 | 1251 |
 | p6c_wmv3_nas10 | libero_spatial | 68.0 | 100 | 2 | 1463 |
+| p6c_wmv3_nas25 | libero_10 | 44.0 | 100 | 2 | 1561 |
+| p6c_wmv3_nas25 | libero_goal | 84.0 | 100 | 2 | 1320 |
+| p6c_wmv3_nas25 | libero_object | 81.0 | 100 | 2 | 1394 |
+| p6c_wmv3_nas25 | libero_spatial | 66.0 | 100 | 2 | 1450 |
+| p6c_wmv3_nas5 | libero_10 | 42.0 | 100 | 2 | 1763 |
+| p6c_wmv3_nas5 | libero_goal | 88.0 | 100 | 2 | 1401 |
+| p6c_wmv3_nas5 | libero_object | 93.0 | 100 | 2 | 1479 |
+| p6c_wmv3_nas5 | libero_spatial | 71.0 | 100 | 2 | 1572 |
 | ref_smolvla_libero | libero_10 | 38.0 | 100 | 1 | 4408 |
 | ref_smolvla_libero | libero_goal | 67.0 | 100 | 1 | 2879 |
 | ref_smolvla_libero | libero_object | 78.0 | 100 | 1 | 3000 |
@@ -96,4 +104,6 @@
 | p6b_wmv2_nas10 | 68.0 | 90.0 | 86.0 | 45.0 | **72.25** |
 | p6c_wmv3_nas1 | 74.0 | 84.0 | 81.0 | 33.0 | **68.00** |
 | p6c_wmv3_nas10 | 68.0 | 92.0 | 82.0 | 52.0 | **73.50** |
+| p6c_wmv3_nas25 | 66.0 | 81.0 | 84.0 | 44.0 | **68.75** |
+| p6c_wmv3_nas5 | 71.0 | 93.0 | 88.0 | 42.0 | **73.50** |
 | ref_smolvla_libero | 68.0 | 78.0 | 67.0 | 38.0 | **62.75** |

@@ -28,13 +28,13 @@ accelerate launch --num_processes="$NPROC" --mixed_precision=bf16 \
   "$(which lerobot-train)" \
   --policy.push_to_hub=false \
   --policy.device=cuda \
-  --policy.scheduler_decay_steps=10000 \
+  --policy.scheduler_decay_steps="${STEPS:-10000}" \
   --dataset.repo_id=HuggingFaceVLA/libero \
   --output_dir="$OUT" \
   --job_name="$RUN" \
   --batch_size="$BS" \
-  --steps=10000 \
-  --save_freq=2500 \
+  --steps="${STEPS:-10000}" \
+  --save_freq="${SAVE_FREQ:-2500}" \
   --log_freq=100 \
   --num_workers="$NUM_WORKERS" \
   --seed=1000 \

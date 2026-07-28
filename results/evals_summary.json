@@ -1360,6 +1360,166 @@
     }
   },
   {
+    "policy_tag": "p6c_wmv3_nas25",
+    "suite": "libero_10",
+    "pc_success": 44.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1560.8,
+    "per_task": {
+      "libero_10/0": 30.0,
+      "libero_10/1": 10.0,
+      "libero_10/2": 90.0,
+      "libero_10/3": 70.0,
+      "libero_10/4": 10.0,
+      "libero_10/5": 70.0,
+      "libero_10/6": 50.0,
+      "libero_10/7": 10.0,
+      "libero_10/8": 50.0,
+      "libero_10/9": 50.0
+    }
+  },
+  {
+    "policy_tag": "p6c_wmv3_nas25",
+    "suite": "libero_goal",
+    "pc_success": 84.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1320.4,
+    "per_task": {
+      "libero_goal/0": 70.0,
+      "libero_goal/1": 100.0,
+      "libero_goal/2": 80.0,
+      "libero_goal/3": 70.0,
+      "libero_goal/4": 80.0,
+      "libero_goal/5": 100.0,
+      "libero_goal/6": 50.0,
+      "libero_goal/7": 100.0,
+      "libero_goal/8": 100.0,
+      "libero_goal/9": 90.0
+    }
+  },
+  {
+    "policy_tag": "p6c_wmv3_nas25",
+    "suite": "libero_object",
+    "pc_success": 81.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1393.8,
+    "per_task": {
+      "libero_object/0": 90.0,
+      "libero_object/1": 90.0,
+      "libero_object/2": 80.0,
+      "libero_object/3": 60.0,
+      "libero_object/4": 90.0,
+      "libero_object/5": 70.0,
+      "libero_object/6": 100.0,
+      "libero_object/7": 60.0,
+      "libero_object/8": 100.0,
+      "libero_object/9": 70.0
+    }
+  },
+  {
+    "policy_tag": "p6c_wmv3_nas25",
+    "suite": "libero_spatial",
+    "pc_success": 66.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1450.2,
+    "per_task": {
+      "libero_spatial/0": 80.0,
+      "libero_spatial/1": 90.0,
+      "libero_spatial/2": 100.0,
+      "libero_spatial/3": 30.0,
+      "libero_spatial/4": 70.0,
+      "libero_spatial/5": 30.0,
+      "libero_spatial/6": 60.0,
+      "libero_spatial/7": 80.0,
+      "libero_spatial/8": 70.0,
+      "libero_spatial/9": 50.0
+    }
+  },
+  {
+    "policy_tag": "p6c_wmv3_nas5",
+    "suite": "libero_10",
+    "pc_success": 42.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1763.1,
+    "per_task": {
+      "libero_10/0": 20.0,
+      "libero_10/1": 30.0,
+      "libero_10/2": 90.0,
+      "libero_10/3": 80.0,
+      "libero_10/4": 0.0,
+      "libero_10/5": 80.0,
+      "libero_10/6": 30.0,
+      "libero_10/7": 10.0,
+      "libero_10/8": 0.0,
+      "libero_10/9": 80.0
+    }
+  },
+  {
+    "policy_tag": "p6c_wmv3_nas5",
+    "suite": "libero_goal",
+    "pc_success": 88.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1401.4,
+    "per_task": {
+      "libero_goal/0": 90.0,
+      "libero_goal/1": 100.0,
+      "libero_goal/2": 100.0,
+      "libero_goal/3": 50.0,
+      "libero_goal/4": 90.0,
+      "libero_goal/5": 100.0,
+      "libero_goal/6": 60.0,
+      "libero_goal/7": 100.0,
+      "libero_goal/8": 100.0,
+      "libero_goal/9": 90.0
+    }
+  },
+  {
+    "policy_tag": "p6c_wmv3_nas5",
+    "suite": "libero_object",
+    "pc_success": 93.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1479.1,
+    "per_task": {
+      "libero_object/0": 100.0,
+      "libero_object/1": 100.0,
+      "libero_object/2": 80.0,
+      "libero_object/3": 100.0,
+      "libero_object/4": 80.0,
+      "libero_object/5": 100.0,
+      "libero_object/6": 100.0,
+      "libero_object/7": 80.0,
+      "libero_object/8": 100.0,
+      "libero_object/9": 90.0
+    }
+  },
+  {
+    "policy_tag": "p6c_wmv3_nas5",
+    "suite": "libero_spatial",
+    "pc_success": 71.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1572.4,
+    "per_task": {
+      "libero_spatial/0": 80.0,
+      "libero_spatial/1": 90.0,
+      "libero_spatial/2": 100.0,
+      "libero_spatial/3": 70.0,
+      "libero_spatial/4": 80.0,
+      "libero_spatial/5": 10.0,
+      "libero_spatial/6": 90.0,
+      "libero_spatial/7": 60.0,
+      "libero_spatial/8": 80.0,
+      "libero_spatial/9": 50.0
+    }
+  },
+  {
     "policy_tag": "ref_smolvla_libero",
     "suite": "libero_10",
     "pc_success": 38.0,
