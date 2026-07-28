@@ -1,5 +1,0 @@
-Metadata-Version: 2.4
-Name: lerobot_policy_smolvla_wm
-Version: 0.1.0
-Summary: SmolVLA + World-Model 辅助头 (lerobot 第三方策略插件): 用被丢弃的 VLM 前缀隐状态 + 动作块预测未来观测潜变量
-Requires-Python: >=3.12

@@ -1,8 +1,0 @@
-pyproject.toml
-src/lerobot_policy_smolvla_wm/__init__.py
-src/lerobot_policy_smolvla_wm/configuration_smolvla_wm.py
-src/lerobot_policy_smolvla_wm/modeling_smolvla_wm.py
-src/lerobot_policy_smolvla_wm.egg-info/PKG-INFO
-src/lerobot_policy_smolvla_wm.egg-info/SOURCES.txt
-src/lerobot_policy_smolvla_wm.egg-info/dependency_links.txt
-src/lerobot_policy_smolvla_wm.egg-info/top_level.txt
