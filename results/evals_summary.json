@@ -1520,6 +1520,486 @@
     }
   },
   {
+    "policy_tag": "p7_base25k_nas1",
+    "suite": "libero_10",
+    "pc_success": 37.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 2846.2,
+    "per_task": {
+      "libero_10/0": 0.0,
+      "libero_10/1": 40.0,
+      "libero_10/2": 80.0,
+      "libero_10/3": 70.0,
+      "libero_10/4": 10.0,
+      "libero_10/5": 70.0,
+      "libero_10/6": 30.0,
+      "libero_10/7": 20.0,
+      "libero_10/8": 10.0,
+      "libero_10/9": 40.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas1",
+    "suite": "libero_goal",
+    "pc_success": 66.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 2148.4,
+    "per_task": {
+      "libero_goal/0": 80.0,
+      "libero_goal/1": 70.0,
+      "libero_goal/2": 60.0,
+      "libero_goal/3": 20.0,
+      "libero_goal/4": 90.0,
+      "libero_goal/5": 90.0,
+      "libero_goal/6": 80.0,
+      "libero_goal/7": 90.0,
+      "libero_goal/8": 40.0,
+      "libero_goal/9": 40.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas1",
+    "suite": "libero_object",
+    "pc_success": 58.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1974.4,
+    "per_task": {
+      "libero_object/0": 30.0,
+      "libero_object/1": 20.0,
+      "libero_object/2": 100.0,
+      "libero_object/3": 60.0,
+      "libero_object/4": 80.0,
+      "libero_object/5": 10.0,
+      "libero_object/6": 80.0,
+      "libero_object/7": 70.0,
+      "libero_object/8": 60.0,
+      "libero_object/9": 70.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas1",
+    "suite": "libero_spatial",
+    "pc_success": 54.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 2113.3,
+    "per_task": {
+      "libero_spatial/0": 30.0,
+      "libero_spatial/1": 90.0,
+      "libero_spatial/2": 50.0,
+      "libero_spatial/3": 50.0,
+      "libero_spatial/4": 70.0,
+      "libero_spatial/5": 0.0,
+      "libero_spatial/6": 90.0,
+      "libero_spatial/7": 60.0,
+      "libero_spatial/8": 60.0,
+      "libero_spatial/9": 40.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas10",
+    "suite": "libero_10",
+    "pc_success": 57.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1511.4,
+    "per_task": {
+      "libero_10/0": 30.0,
+      "libero_10/1": 80.0,
+      "libero_10/2": 100.0,
+      "libero_10/3": 70.0,
+      "libero_10/4": 20.0,
+      "libero_10/5": 80.0,
+      "libero_10/6": 40.0,
+      "libero_10/7": 30.0,
+      "libero_10/8": 30.0,
+      "libero_10/9": 90.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas10",
+    "suite": "libero_goal",
+    "pc_success": 87.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1221.5,
+    "per_task": {
+      "libero_goal/0": 100.0,
+      "libero_goal/1": 100.0,
+      "libero_goal/2": 100.0,
+      "libero_goal/3": 90.0,
+      "libero_goal/4": 90.0,
+      "libero_goal/5": 100.0,
+      "libero_goal/6": 70.0,
+      "libero_goal/7": 100.0,
+      "libero_goal/8": 80.0,
+      "libero_goal/9": 40.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas10",
+    "suite": "libero_object",
+    "pc_success": 89.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1223.4,
+    "per_task": {
+      "libero_object/0": 70.0,
+      "libero_object/1": 90.0,
+      "libero_object/2": 100.0,
+      "libero_object/3": 90.0,
+      "libero_object/4": 80.0,
+      "libero_object/5": 60.0,
+      "libero_object/6": 100.0,
+      "libero_object/7": 100.0,
+      "libero_object/8": 100.0,
+      "libero_object/9": 100.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas10",
+    "suite": "libero_spatial",
+    "pc_success": 71.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1398.1,
+    "per_task": {
+      "libero_spatial/0": 90.0,
+      "libero_spatial/1": 80.0,
+      "libero_spatial/2": 90.0,
+      "libero_spatial/3": 50.0,
+      "libero_spatial/4": 90.0,
+      "libero_spatial/5": 20.0,
+      "libero_spatial/6": 90.0,
+      "libero_spatial/7": 90.0,
+      "libero_spatial/8": 80.0,
+      "libero_spatial/9": 30.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas5",
+    "suite": "libero_10",
+    "pc_success": 55.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1724.1,
+    "per_task": {
+      "libero_10/0": 40.0,
+      "libero_10/1": 70.0,
+      "libero_10/2": 90.0,
+      "libero_10/3": 90.0,
+      "libero_10/4": 30.0,
+      "libero_10/5": 90.0,
+      "libero_10/6": 50.0,
+      "libero_10/7": 30.0,
+      "libero_10/8": 0.0,
+      "libero_10/9": 60.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas5",
+    "suite": "libero_goal",
+    "pc_success": 83.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1327.7,
+    "per_task": {
+      "libero_goal/0": 90.0,
+      "libero_goal/1": 100.0,
+      "libero_goal/2": 70.0,
+      "libero_goal/3": 60.0,
+      "libero_goal/4": 100.0,
+      "libero_goal/5": 100.0,
+      "libero_goal/6": 80.0,
+      "libero_goal/7": 100.0,
+      "libero_goal/8": 100.0,
+      "libero_goal/9": 30.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas5",
+    "suite": "libero_object",
+    "pc_success": 89.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1416.0,
+    "per_task": {
+      "libero_object/0": 80.0,
+      "libero_object/1": 90.0,
+      "libero_object/2": 100.0,
+      "libero_object/3": 70.0,
+      "libero_object/4": 100.0,
+      "libero_object/5": 70.0,
+      "libero_object/6": 100.0,
+      "libero_object/7": 90.0,
+      "libero_object/8": 100.0,
+      "libero_object/9": 90.0
+    }
+  },
+  {
+    "policy_tag": "p7_base25k_nas5",
+    "suite": "libero_spatial",
+    "pc_success": 65.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1504.3,
+    "per_task": {
+      "libero_spatial/0": 60.0,
+      "libero_spatial/1": 70.0,
+      "libero_spatial/2": 60.0,
+      "libero_spatial/3": 50.0,
+      "libero_spatial/4": 80.0,
+      "libero_spatial/5": 40.0,
+      "libero_spatial/6": 80.0,
+      "libero_spatial/7": 80.0,
+      "libero_spatial/8": 80.0,
+      "libero_spatial/9": 50.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas1",
+    "suite": "libero_10",
+    "pc_success": 30.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 2828.8,
+    "per_task": {
+      "libero_10/0": 20.0,
+      "libero_10/1": 50.0,
+      "libero_10/2": 90.0,
+      "libero_10/3": 30.0,
+      "libero_10/4": 0.0,
+      "libero_10/5": 30.0,
+      "libero_10/6": 60.0,
+      "libero_10/7": 0.0,
+      "libero_10/8": 0.0,
+      "libero_10/9": 20.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas1",
+    "suite": "libero_goal",
+    "pc_success": 64.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 2161.1,
+    "per_task": {
+      "libero_goal/0": 60.0,
+      "libero_goal/1": 50.0,
+      "libero_goal/2": 60.0,
+      "libero_goal/3": 60.0,
+      "libero_goal/4": 80.0,
+      "libero_goal/5": 90.0,
+      "libero_goal/6": 60.0,
+      "libero_goal/7": 90.0,
+      "libero_goal/8": 40.0,
+      "libero_goal/9": 50.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas1",
+    "suite": "libero_object",
+    "pc_success": 67.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 2081.0,
+    "per_task": {
+      "libero_object/0": 80.0,
+      "libero_object/1": 40.0,
+      "libero_object/2": 70.0,
+      "libero_object/3": 60.0,
+      "libero_object/4": 90.0,
+      "libero_object/5": 50.0,
+      "libero_object/6": 80.0,
+      "libero_object/7": 80.0,
+      "libero_object/8": 60.0,
+      "libero_object/9": 60.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas1",
+    "suite": "libero_spatial",
+    "pc_success": 51.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 2112.0,
+    "per_task": {
+      "libero_spatial/0": 30.0,
+      "libero_spatial/1": 80.0,
+      "libero_spatial/2": 20.0,
+      "libero_spatial/3": 40.0,
+      "libero_spatial/4": 50.0,
+      "libero_spatial/5": 20.0,
+      "libero_spatial/6": 90.0,
+      "libero_spatial/7": 90.0,
+      "libero_spatial/8": 40.0,
+      "libero_spatial/9": 50.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas10",
+    "suite": "libero_10",
+    "pc_success": 52.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1471.4,
+    "per_task": {
+      "libero_10/0": 70.0,
+      "libero_10/1": 20.0,
+      "libero_10/2": 80.0,
+      "libero_10/3": 70.0,
+      "libero_10/4": 0.0,
+      "libero_10/5": 100.0,
+      "libero_10/6": 50.0,
+      "libero_10/7": 50.0,
+      "libero_10/8": 30.0,
+      "libero_10/9": 50.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas10",
+    "suite": "libero_goal",
+    "pc_success": 91.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1191.1,
+    "per_task": {
+      "libero_goal/0": 90.0,
+      "libero_goal/1": 100.0,
+      "libero_goal/2": 100.0,
+      "libero_goal/3": 80.0,
+      "libero_goal/4": 100.0,
+      "libero_goal/5": 100.0,
+      "libero_goal/6": 80.0,
+      "libero_goal/7": 100.0,
+      "libero_goal/8": 90.0,
+      "libero_goal/9": 70.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas10",
+    "suite": "libero_object",
+    "pc_success": 83.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1221.5,
+    "per_task": {
+      "libero_object/0": 90.0,
+      "libero_object/1": 100.0,
+      "libero_object/2": 100.0,
+      "libero_object/3": 50.0,
+      "libero_object/4": 80.0,
+      "libero_object/5": 70.0,
+      "libero_object/6": 90.0,
+      "libero_object/7": 60.0,
+      "libero_object/8": 100.0,
+      "libero_object/9": 90.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas10",
+    "suite": "libero_spatial",
+    "pc_success": 74.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1273.7,
+    "per_task": {
+      "libero_spatial/0": 100.0,
+      "libero_spatial/1": 100.0,
+      "libero_spatial/2": 90.0,
+      "libero_spatial/3": 40.0,
+      "libero_spatial/4": 60.0,
+      "libero_spatial/5": 40.0,
+      "libero_spatial/6": 100.0,
+      "libero_spatial/7": 100.0,
+      "libero_spatial/8": 50.0,
+      "libero_spatial/9": 60.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas5",
+    "suite": "libero_10",
+    "pc_success": 48.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1598.5,
+    "per_task": {
+      "libero_10/0": 20.0,
+      "libero_10/1": 50.0,
+      "libero_10/2": 90.0,
+      "libero_10/3": 90.0,
+      "libero_10/4": 0.0,
+      "libero_10/5": 50.0,
+      "libero_10/6": 70.0,
+      "libero_10/7": 30.0,
+      "libero_10/8": 20.0,
+      "libero_10/9": 60.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas5",
+    "suite": "libero_goal",
+    "pc_success": 83.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1372.5,
+    "per_task": {
+      "libero_goal/0": 80.0,
+      "libero_goal/1": 80.0,
+      "libero_goal/2": 90.0,
+      "libero_goal/3": 70.0,
+      "libero_goal/4": 100.0,
+      "libero_goal/5": 100.0,
+      "libero_goal/6": 70.0,
+      "libero_goal/7": 100.0,
+      "libero_goal/8": 80.0,
+      "libero_goal/9": 60.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas5",
+    "suite": "libero_object",
+    "pc_success": 83.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1254.0,
+    "per_task": {
+      "libero_object/0": 90.0,
+      "libero_object/1": 70.0,
+      "libero_object/2": 90.0,
+      "libero_object/3": 60.0,
+      "libero_object/4": 100.0,
+      "libero_object/5": 60.0,
+      "libero_object/6": 90.0,
+      "libero_object/7": 100.0,
+      "libero_object/8": 100.0,
+      "libero_object/9": 70.0
+    }
+  },
+  {
+    "policy_tag": "p7_wmv3_25k_nas5",
+    "suite": "libero_spatial",
+    "pc_success": 63.0,
+    "n_episodes": 100,
+    "n_shards": 2,
+    "eval_s": 1433.7,
+    "per_task": {
+      "libero_spatial/0": 50.0,
+      "libero_spatial/1": 90.0,
+      "libero_spatial/2": 70.0,
+      "libero_spatial/3": 40.0,
+      "libero_spatial/4": 80.0,
+      "libero_spatial/5": 20.0,
+      "libero_spatial/6": 90.0,
+      "libero_spatial/7": 70.0,
+      "libero_spatial/8": 60.0,
+      "libero_spatial/9": 60.0
+    }
+  },
+  {
     "policy_tag": "ref_smolvla_libero",
     "suite": "libero_10",
     "pc_success": 38.0,
